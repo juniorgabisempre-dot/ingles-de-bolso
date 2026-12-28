@@ -1,9 +1,10 @@
 // Gerado por ferramentas/build.py. Guarda o app no aparelho para abrir sem internet.
-const V = 'app-191cf28082', AUDIO = 'audios-v1', FILES = ["./", "index.html", "app.js", "estilo.css", "licoes.json", "manifest.webmanifest", "fontes/titulo.woff2", "icone-180.png", "icone-512.png"];
+const V = 'ingles-app-ad69a962b7', AUDIO = 'audios-v1', FILES = ["./", "index.html", "app.js", "estilo.css", "licoes.json", "modulos.json", "manifest.webmanifest", "fontes/titulo.woff2", "icone-180.png", "icone-512.png", "escudo.png"];
+// O endereço github.io é dividido com outros projetos da mesma conta: só mexe nos caches deste app.
 self.addEventListener('install', e => e.waitUntil(
   caches.open(V).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(
-  caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('app-') && k !== V).map(k => caches.delete(k)))).then(() => self.clients.claim())));
+  caches.keys().then(ks => Promise.all(ks.filter(k => (k.startsWith('ingles-app-') || /^app-[0-9a-f]{10}$/.test(k)) && k !== V).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.origin !== location.origin || u.pathname.endsWith('.ics')) return;

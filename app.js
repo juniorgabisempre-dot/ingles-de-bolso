@@ -9,21 +9,30 @@ const I = {
   sim: svg('<path d="M5 12.500l4.500 4.500L19 7.500"/>'), nao: svg('<path d="M7 7l10 10M17 7L7 17"/>'),
   volta: svg('<path d="M15 5l-7 7 7 7"/>'), sino: svg('<path d="M6 10a6 6 0 0 1 12 0c0 5 2 6 2 6H4s2-1 2-6M10 19.500a2.200 2.200 0 0 0 4 0"/>'),
   rever: svg('<path d="M4 12a8 8 0 1 0 2.500-5.800M4 4.500V9h4.500"/>'), baixar: svg('<path d="M12 4v11M7.500 11l4.500 4.500 4.500-4.500M5 20h14"/>'),
+  aviao: svg('<path d="M21 12c0-1-1-1.700-2.200-1.700H14L9 3.500H7l2.500 6.800H5.500L3.500 8H2l1.300 4L2 16h1.500l2-2.300h4L7 20.500h2l5-6.800h4.800C20 13.700 21 13 21 12z" fill="currentColor" stroke="none"/>'),
+  cadeado: svg('<rect x="5" y="10.500" width="14" height="10" rx="2"/><path d="M8 10.500V7.500a4 4 0 0 1 8 0v3"/>'),
   trem: svg('<rect x="5" y="3.500" width="14" height="13.500" rx="3"/><path d="M5 10.500h14M8 20.500l1.500-3M16 20.500l-1.500-3M8.500 13.900h.1M15.400 13.900h.1"/>')
 };
 
 // ---- Progresso (fica só no aparelho) ----
 const CHAVE = 'ingles-de-bolso-1';
-let P = { ok: {}, erro: {}, dias: {}, lembrete: '' };
-try { P = Object.assign(P, JSON.parse(localStorage.getItem(CHAVE) || '{}')); } catch { }
+// O que vem do aparelho é conferido antes de usar: só números nos registros e só hora válida no lembrete.
+const registro = o => Object.fromEntries(Object.entries(o && typeof o === 'object' && !Array.isArray(o) ? o : {}).filter(([k, v]) => k.length < 200 && Number.isFinite(v)));
+const confere = o => ({ ok: registro(o?.ok), erro: registro(o?.erro), dias: registro(o?.dias), lembrete: /^([01]\d|2[0-3])[03]0$/.test(o?.lembrete) ? String(o.lembrete) : '' });
+let P = confere(null);
+try { P = confere(JSON.parse(localStorage.getItem(CHAVE) || '{}')); } catch { }
 const salva = () => { try { localStorage.setItem(CHAVE, JSON.stringify(P)); } catch { } };
 const dia = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
-let L = [], itens = new Map();
+let L = [], M = [], aberto = 0, itens = new Map();
 const itensDe = l => [...l.vocab, ...l.perguntas];
 const pct = l => { const t = l.perguntas; return Math.floor(t.filter(x => P.ok[x.id]).length / t.length * 100); };
 const pronta = l => pct(l) >= 80;
-const proxima = () => L.find(l => !pronta(l)) || L[L.length - 1];
+const atual = () => M.find(m => !m.fim) || M[M.length - 1];
+const doMod = m => L.filter(l => l.mod === m.n);
+const proxima = () => { const a = doMod(atual()); return a.find(l => !pronta(l)) || a[a.length - 1]; };
+const br = d => d.split('-').reverse().join('/');
+const periodo = m => m.fim ? `${br(m.inicio)} a ${br(m.fim)}` : `desde ${br(m.inicio)}`;
 
 // ---- Áudio: trechos gravados do professor; sem gravação, voz do aparelho ----
 const tocador = new Audio(); let relogio = 0, aceso = null, pedido = 0; const urls = new Map();
@@ -37,8 +46,12 @@ const carrega = l => {
 };
 const para = () => { pedido++; clearInterval(relogio); tocador.pause(); try { speechSynthesis.cancel(); } catch { } aceso?.classList.remove('tocando'); aceso = null; };
 const fala = (t, bt) => {
-  try { const u = new SpeechSynthesisUtterance(t); u.lang = 'en-US'; u.rate = .85; u.onend = u.onerror = () => { if (aceso === bt) { bt?.classList.remove('tocando'); aceso = null; } }; speechSynthesis.speak(u); }
-  catch { bt?.classList.remove('tocando'); }
+  try { const u = new SpeechSynthesisUtterance(t); u.lang = 'en-US'; u.rate = .85;
+    // Só vozes instaladas no aparelho; voz de internet mandaria o texto para um servidor.
+    const vs = speechSynthesis.getVoices(), local = vs.filter(v => v.localService && v.lang.startsWith('en')); const voz = local.find(v => v.lang === 'en-US') || local[0];
+    if (voz) u.voice = voz; else if (vs.length) throw new Error('sem voz local');
+    u.onend = u.onerror = () => { if (aceso === bt) { bt?.classList.remove('tocando'); aceso = null; } }; speechSynthesis.speak(u); }
+  catch { bt?.classList.remove('tocando'); aceso = null; }
 };
 async function toca(l, a, texto, bt) {
   para(); const meu = pedido; aceso = bt || null; bt?.classList.add('tocando');
@@ -83,49 +96,64 @@ function escolhe(l) {
   return [...p.slice(0, 4), ...ordem(l.vocab).slice(0, nv), ...p.slice(4)].map(x => ({ x, l }));
 }
 const soPalavras = l => ordem(l.vocab).slice(0, 10).map(x => ({ x, l }));
-const G_REV = l => l.n % 2 ? 'Regras de gramática' : 'Regras para revisar';
+const G_REV = l => l.num % 2 ? 'Regras de gramática' : 'Regras para revisar';
 const htmlRegras = l => l.regras.map(r => `<section class="regra"><h3>${esc(r.t)}</h3><p>${esc(r.e)}</p>
   <table>${r.rot ? `<tr>${r.rot.map(t => `<th scope="col">${esc(t)}</th>`).join('')}</tr>` : ''}${r.tab.map(([a, b]) => `<tr><td lang="en"><b>${esc(a)}</b></td><td>${esc(b)}</td></tr>`).join('')}</table>
   ${r.erro ? `<p class="ex-erro">${I.nao}<span><span class="so-leitor">Errado: </span>${esc(r.erro[0])}</span></p><p class="ex-certo">${I.sim}<span><span class="so-leitor">Certo: </span>${esc(r.erro[1])}</span></p>` : ''}</section>`).join('');
 
 // ---- Telas ----
-const mostra = (html, cls = '') => { para(); tela.className = cls; tela.innerHTML = html; scrollTo(0, 0); };
+// Medidas calculadas entram por propriedade: a política de segurança da página bloqueia estilo escrito no HTML.
+const mede = () => {
+  tela.querySelectorAll('[data-larg]').forEach(e => { e.style.flexGrow = e.dataset.larg; });
+  tela.querySelectorAll('[data-pct]').forEach(e => e.style.setProperty('--p', `${+e.dataset.pct}%`));
+};
+const mostra = (html, cls = '') => { para(); tela.className = cls; tela.innerHTML = html; mede(); scrollTo(0, 0); };
 const instalado = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 let textoOffline = '';
 const mostraOffline = t => { textoOffline = t; const e = $('.offline'); if (e) e.textContent = t; };
 
 function inicio() {
-  const at = proxima(), hoje = dia(), erros = Object.keys(P.erro).filter(k => itens.has(k)).length;
-  const sem = [...Array(7)].map((_, i) => { const d = new Date(); d.setDate(d.getDate() - 6 + i); return d; });
-  const feitas = L.filter(pronta).length;
-  mostra(`<header class="topo"><h1>Inglês de bolso</h1>
-    <p class="sub">${P.dias[hoje] ? `Hoje você já respondeu ${P.dias[hoje]} ${P.dias[hoje] === 1 ? 'pergunta' : 'perguntas'}.` : 'Dez perguntas por dia já fazem diferença.'}</p>
-    <button class="principal" id="ir"><b>${P.dias[hoje] ? 'Continuar' : 'Estudar agora'}</b>Lição ${at.n}: ${esc(at.titulo)}</button>
-    <div class="semana" role="img" aria-label="Você estudou em ${sem.filter(d => P.dias[dia(d)]).length} dos últimos 7 dias">${sem.map(d => `<span class="${P.dias[dia(d)] ? 'feito' : ''} ${dia(d) === hoje ? 'hoje' : ''}"><i></i>${['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][d.getDay()]}</span>`).join('')}</div></header>
-    <div class="miolo"><div class="acoes">
-    ${instalado() ? '' : `<button class="linha-acao" id="instala">${I.baixar}<span><b>Colocar na tela do iPhone</b><small>Para usar como app, sem internet</small></span></button>`}
-    ${erros ? `<button class="linha-acao" id="rever">${I.rever}<span><b>Rever meus erros</b><small>${erros} ${erros === 1 ? 'pergunta' : 'perguntas'} para acertar</small></span></button>` : ''}
-    <button class="linha-acao" id="lembra">${I.sino}<span><b>Lembrete diário</b><small>${P.lembrete ? `Escolhido: ${P.lembrete.slice(0, 2)}:${P.lembrete.slice(2)}` : 'Escolha a hora de estudar'}</small></span></button>
-    <p class="offline" role="status">${esc(textoOffline)}</p></div>
-    <h2>Caminho do curso</h2><p class="pct">${feitas} de ${L.length} lições completas</p>
-    <ol class="mapa">${L.map(l => { const p = pct(l), ok = pronta(l); return `<li class="${ok ? 'pronta' : ''} ${l === at ? 'atual' : ''}"><button data-n="${l.n}"><span class="ponto">${l === at ? I.trem : ok ? I.sim : ''}</span><span><b>${esc(l.titulo)}</b><small>Lição ${l.n}${l === at ? ', você está aqui' : ''}</small></span><span class="pct">${p ? p + '%' : ''}</span></button></li>`; }).join('')}</ol></div>`);
+  const at = proxima(), ma = atual(), hoje = dia(), erros = Object.keys(P.erro).filter(k => itens.has(k)).length, ls = doMod(ma);
+  const feitas = ls.filter(pronta).length, mostrado = aberto || ma.n;
+  const largura = [3, 1, 2, 4, 1, 2, 1, 3, 2, 1];
+  mostra(`<header class="topo"><p class="marca"><img src="escudo.png" alt="Corinthians" width="38" height="48">Inglês de bolso</p>
+    <section class="passe" aria-label="Seu cartão de embarque">
+      <h1>Se prepara, Carina, para compras em Miami 2027</h1>
+      <div class="rota"><span>BRA</span><i>${I.aviao}</i><span>MIA</span></div>
+      <dl><div><dt>Módulo</dt><dd>${ma.n}</dd></div><div><dt>Lição</dt><dd>${at.num}</dd></div><div><dt>Vigente desde</dt><dd>${br(ma.inicio)}</dd></div></dl>
+      <div class="codigo" role="img" aria-label="${feitas} de ${ls.length} lições completas">${ls.map((l, i) => `<i class="${pronta(l) ? 'sim' : ''}" data-larg="${largura[i % 10]}"></i>`).join('')}</div>
+      <p class="legenda">${feitas} de ${ls.length} lições completas</p>
+    </section>
+    <button class="principal" id="ir"><b>${P.dias[hoje] ? 'Continuar' : 'Estudar agora'}</b><span>Lição ${at.num}: ${esc(at.titulo)}</span></button></header>
+    <div class="miolo"><div class="atalhos">
+      ${erros ? `<button id="rever">${I.rever}<span>Rever ${erros} ${erros === 1 ? 'erro' : 'erros'}</span></button>` : ''}
+      <button id="lembra">${I.sino}<span>Lembrete${P.lembrete ? ` ${P.lembrete.slice(0, 2)}:${P.lembrete.slice(2)}` : ''}</span></button>
+      ${instalado() ? '' : `<button id="instala">${I.baixar}<span>Instalar</span></button>`}</div>
+    <h2>Módulos</h2>
+    ${[...M].reverse().map(m => { const x = doMod(m), f = x.filter(pronta).length, ab = m.n === mostrado; return `<section class="modulo ${m.fim ? 'pausado' : 'vigente'}">
+      <button class="cab" data-m="${m.n}" aria-expanded="${ab}"><span class="num">${m.n}</span><span><b>${esc(m.titulo)}</b><small>${m.fim ? 'Pausado' : 'Vigente'}, ${periodo(m)}</small></span><span class="pct">${f}/${x.length}</span></button>
+      ${ab ? `<div class="grade">${x.map(l => { const p = pct(l); return `<button data-n="${l.n}" class="${pronta(l) ? 'sim' : ''} ${l === at ? 'aqui' : ''}" data-pct="${p}" aria-label="Lição ${l.num}: ${esc(l.titulo)}, ${p}%${l === at ? ', você está aqui' : ''}">${l.num}</button>`; }).join('')}</div>${m.fim ? '<p class="legenda">Módulo pausado. Você ainda pode abrir as lições para revisar.</p>' : ''}` : ''}</section>`; }).join('')}
+    <p class="torcida"><img src="escudo.png" alt="" width="87" height="110">Vai, Corinthians!</p><p class="offline" role="status">${esc(textoOffline)}</p>
+    <button class="rodape" id="priv">Privacidade e segurança</button></div>`, 'casa');
   $('#ir').onclick = () => licao(at);
   $('#lembra').onclick = lembrete;
+  $('#priv').onclick = privacidade;
   if ($('#instala')) $('#instala').onclick = instala;
   if ($('#rever')) $('#rever').onclick = () => quiz(mistura(Object.keys(P.erro).filter(k => itens.has(k))).slice(0, 10).map(k => itens.get(k)), null);
   tela.querySelectorAll('[data-n]').forEach(b => b.onclick = () => licao(L.find(l => l.n === +b.dataset.n)));
+  tela.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { const y = scrollY; aberto = +b.dataset.m; inicio(); scrollTo(0, y); });
 }
 
 function licao(l) {
   carrega(l).catch(() => { });
   const p = pct(l), d = l.dialogo;
-  mostra(`<div class="barra"><button class="icone" id="volta" aria-label="Voltar ao início">${I.volta}</button><span>Lição ${l.n}</span></div>
-    <div class="miolo licao" style="padding-top:8px"><h1>${esc(l.titulo)}</h1>
+  mostra(`<div class="barra"><button class="icone" id="volta" aria-label="Voltar ao início">${I.volta}</button><span>Módulo ${l.mod}, lição ${l.num}</span></div>
+    <div class="miolo licao"><h1>${esc(l.titulo)}</h1>
     <button class="principal" id="vai"><b>${p ? 'Continuar as perguntas' : 'Começar as perguntas'}</b>10 perguntas de gramática e frases${p ? `. Você já tem ${p}%` : ''}</button>
     ${l.regras.length ? `<h2>${G_REV(l)}</h2>${htmlRegras(l)}` : ''}
     <h2>Para lembrar</h2><ul class="dicas">${l.dicas.map(t => `<li>${esc(t)}</li>`).join('')}</ul>
     ${d ? `<h2>Diálogo</h2><button class="ouvir" id="dial">${I.som}<span>Ouvir o diálogo<small>Acompanhe lendo abaixo</small></span></button><ul class="conversa">${d.linhas.map(t => `<li lang="en">${esc(t)}</li>`).join('')}</ul>` : ''}
-    ${l.vocab.length ? `<h2>Palavras</h2><button class="botao claro" id="pal">Treinar só as palavras</button><p class="pct" style="margin-top:10px">Toque em uma palavra para ouvir</p><ul class="palavras">${l.vocab.map((v, i) => `<li><button data-v="${i}">${I.som}<b lang="en">${esc(v.en)}</b><span>${esc(v.pt)}</span></button></li>`).join('')}</ul>` : ''}
+    ${l.vocab.length ? `<h2>Palavras</h2><button class="botao claro" id="pal">Treinar só as palavras</button><p class="pct toque">Toque em uma palavra para ouvir</p><ul class="palavras">${l.vocab.map((v, i) => `<li><button data-v="${i}">${I.som}<b lang="en">${esc(v.en)}</b><span>${esc(v.pt)}</span></button></li>`).join('')}</ul>` : ''}
     ${l.pensamento ? `<h2>Pensamento da lição</h2><button class="ouvir" id="pens">${I.som}<span><span lang="en">${esc(l.pensamento.en)}</span><small>${esc(l.pensamento.pt)}</small></span></button>` : ''}
     </div>`);
   $('#volta').onclick = inicio;
@@ -144,9 +172,9 @@ function quiz(lista, l, palavras) {
     if (i >= fila.length) return fim(certas, total, l, palavras);
     const it = fila[i], q = monta(it);
     if (fila[i + 1]) carrega(fila[i + 1].l).catch(() => { });
-    mostra(`<div class="barra"><button class="icone" id="sai" aria-label="Sair">${I.nao}</button><div class="trilho" role="progressbar" aria-label="Progresso" aria-valuemin="0" aria-valuemax="${fila.length}" aria-valuenow="${i}"><i style="width:${i / fila.length * 100}%"></i></div><span class="pct">${i + 1}/${fila.length}</span></div>
+    mostra(`<div class="barra"><button class="icone" id="sai" aria-label="Sair">${I.nao}</button><div class="trilho" role="progressbar" aria-label="Progresso" aria-valuemin="0" aria-valuemax="${fila.length}" aria-valuenow="${i}"><i data-pct="${i / fila.length * 100}"></i></div><span class="pct">${i + 1}/${fila.length}</span></div>
       <div class="miolo"><p class="pedido">${it.volta ? 'De novo: ' : ''}${esc(q.pede)}</p>${q.texto ? `<h1 class="pergunta">${esc(q.texto)}</h1>` : ''}
-      ${q.ouvir ? `<button class="som" id="som" aria-label="Ouvir de novo">${I.som}</button>` : q.texto ? '' : '<div style="height:18px"></div>'}
+      ${q.ouvir ? `<button class="som" id="som" aria-label="Ouvir de novo">${I.som}</button>` : q.texto ? '' : '<div class="vao"></div>'}
       <div class="opcoes">${q.opcoes.map((o, k) => `<button data-k="${k}">${esc(o)}</button>`).join('')}</div></div>`, 'quiz');
     $('#sai').onclick = sai;
     if (q.ouvir) { const b = $('#som'); b.onclick = () => toca(q.l, q.som, q.falar, b); toca(q.l, q.som, q.falar, b); }
@@ -188,12 +216,12 @@ function resposta(q, r, ok, segue) {
 
 function fim(certas, total, l, palavras) {
   const f = (l || L[Math.random() * L.length | 0]).pensamento, p = l ? pct(l) : 0;
-  const prox = l && !palavras && pronta(l) && L[L.indexOf(l) + 1];
-  mostra(`<div class="miolo fim"><h1>${certas === total ? 'Tudo certo!' : certas >= total * .7 ? 'Ótimo treino!' : 'Bom treino!'}</h1>
+  const prox = l && !palavras && pronta(l) && doMod({ n: l.mod })[doMod({ n: l.mod }).indexOf(l) + 1];
+  mostra(`<div class="miolo fim"><h1>${certas === total ? 'Tudo certo! Vai, Corinthians!' : certas >= total * .7 ? 'Ótimo treino!' : 'Bom treino!'}</h1>
     <p><span class="nota">${certas}</span> de ${total} certas na primeira tentativa</p>
-    ${l && !palavras ? `<div class="trilho" style="flex:none" role="img" aria-label="${p}% da lição"><i style="width:${p}%"></i></div><p>${pronta(l) ? `Lição ${l.n} completa, com ${p}%.` : `Lição ${l.n}: ${p}%. Com 80% ela fica completa.`}</p>` : ''}
+    ${l && !palavras ? `<div class="trilho solto" role="img" aria-label="${p}% da lição"><i data-pct="${p}"></i></div><p>${pronta(l) ? `Lição ${l.num} completa, com ${p}%.` : `Lição ${l.num}: ${p}%. Com 80% ela fica completa.`}</p>` : ''}
     ${certas < total ? '<p>O que você errou fica guardado em "Rever meus erros".</p>' : ''}
-    ${prox ? `<button class="botao" id="prox">Ir para a lição ${prox.n}</button>` : l ? '<button class="botao" id="mais">Mais 10 perguntas</button>' : ''}
+    ${prox ? `<button class="botao" id="prox">Ir para a lição ${prox.num}</button>` : l ? '<button class="botao" id="mais">Mais 10 perguntas</button>' : ''}
     <button class="botao ${l ? 'claro' : ''}" id="casa">Voltar ao início</button>
     ${f ? `<div class="frase-dia"><p lang="en"><b>${esc(f.en)}</b></p><p>${esc(f.pt)}</p></div>` : ''}</div>`);
   if (prox) $('#prox').onclick = () => licao(prox); else if (l) $('#mais').onclick = () => quiz(palavras ? soPalavras(l) : escolhe(l), l, palavras);
@@ -212,6 +240,27 @@ function lembrete() {
     <button class="botao claro" id="fecha">Fechar</button></div>`, fecha);
   const s = $('#hora'), a = $('#cal'), liga = () => { a.href = `lembrete/${s.value}.ics`; };
   s.onchange = liga; liga(); a.onclick = () => { P.lembrete = s.value; salva(); }; $('#fecha').onclick = fecha;
+}
+function privacidade() {
+  const fecha = () => { aviso.close(); inicio(); };
+  abre(`<div class="faixa neutra">${I.cadeado}<h2 id="aviso-t">Privacidade e segurança</h2></div><div class="corpo">
+    <p><b>Este app nunca pede e-mail, senha, telefone, CPF ou cartão.</b> Se alguma tela ou mensagem pedir isso em nome dele, é golpe: feche e avise quem mandou o app para você.</p>
+    <p>Não tem cadastro, propaganda nem rastreador. Ele não vê seus contatos, fotos, localização nem microfone.</p>
+    <p class="rot">O que fica guardado, só neste aparelho</p>
+    <ul class="dicas"><li>As perguntas que você acertou e errou</li><li>Os dias em que estudou</li><li>A hora do lembrete</li></ul>
+    <p>Ao baixar o app e as atualizações, o GitHub, que hospeda a página, registra o endereço de internet (IP) da visita, como fazem os sites em geral.</p>
+    <p class="rot">Seu link certo</p><p class="frase">juniorgabisempre-dot.github.io/ingles-de-bolso</p>
+    <button class="botao claro" id="apaga">Apagar meus dados deste aparelho</button>
+    <p class="rot" id="apaga-t" role="status"></p>
+    <button class="botao" id="fecha">Fechar</button></div>`, fecha);
+  let certeza = false;
+  $('#apaga').onclick = () => {
+    if (!certeza) { certeza = true; $('#apaga').textContent = 'Sim, apagar tudo'; $('#apaga-t').textContent = 'Seu progresso será apagado e não dá para recuperar.'; return; }
+    try { localStorage.removeItem(CHAVE); } catch { }
+    P = confere(null); $('#apaga').hidden = true;
+    $('#apaga-t').textContent = 'Pronto, apagado. Se você criou o lembrete, apague também o evento no app Calendário.';
+  };
+  $('#fecha').onclick = fecha;
 }
 function instala() {
   abre(`<div class="faixa neutra">${I.baixar}<h2 id="aviso-t">Colocar na tela do iPhone</h2></div><div class="corpo"><ol>
@@ -239,8 +288,8 @@ async function guarda() {
     mostraOffline('Pronto para usar sem internet.');
   } catch { mostraOffline(navigator.onLine ? 'Não consegui guardar tudo no aparelho. Abra de novo mais tarde.' : 'Sem internet. Os áudios que faltam serão guardados depois.'); }
 }
-fetch('licoes.json').then(r => r.json()).then(d => {
-  L = d; for (const l of L) for (const x of itensDe(l)) itens.set(x.id, { x, l });
+Promise.all(['licoes.json', 'modulos.json'].map(f => fetch(f).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }))).then(([d, mods]) => {
+  L = d; M = mods; /*SIMULA*/ for (const l of L) for (const x of itensDe(l)) itens.set(x.id, { x, l });
   inicio(); guarda();
 }).catch(() => { tela.innerHTML = '<p class="aguarde">Não consegui abrir. Confira a internet e tente de novo.</p>'; });
 }
