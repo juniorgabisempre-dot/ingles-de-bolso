@@ -21,7 +21,7 @@ const dia = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).p
 
 let L = [], itens = new Map();
 const itensDe = l => [...l.vocab, ...l.perguntas];
-const pct = l => { const t = itensDe(l); return Math.floor(t.filter(x => P.ok[x.id]).length / t.length * 100); };
+const pct = l => { const t = l.perguntas; return Math.floor(t.filter(x => P.ok[x.id]).length / t.length * 100); };
 const pronta = l => pct(l) >= 80;
 const proxima = () => L.find(l => !pronta(l)) || L[L.length - 1];
 
@@ -53,31 +53,40 @@ async function toca(l, a, texto, bt) {
 }
 
 // ---- Montagem das perguntas ----
-const TITULO = { t: 'Como se diz em inglês?', q: 'Escolha a resposta certa', c: 'Qual frase está certa?', o: 'Ouça e escolha o que a pessoa disse' };
+const TITULO = { g: 'Complete ou escolha a forma certa', t: 'Como se diz em inglês?', q: 'Escolha a resposta certa', c: 'Qual frase está certa?', o: 'Ouça e escolha o que a pessoa disse' };
 const grupo = v => /passado de/.test(v.pt) ? 'p' : /^to /.test(v.en) ? 'v' : /^[A-Z]/.test(v.en) ? 'M' : v.en.includes(' ') ? 'f' : 'n';
 const pedacos = s => s.toLowerCase().replace(/\(.*?\)/g, '').split(/[,;]/).map(x => x.trim()).filter(Boolean);
 const parecido = (a, b) => a.en.toLowerCase() === b.en.toLowerCase() || pedacos(a.pt).some(x => pedacos(b.pt).some(y => x === y || x.startsWith(y + ' ') || y.startsWith(x + ' ')));
+const PASSADO = { need: 'needed', speak: 'spoke', drink: 'drank', eat: 'ate', want: 'wanted', work: 'worked', smoke: 'smoked', play: 'played', like: 'liked', go: 'went', study: 'studied', sleep: 'slept', have: 'had', understand: 'understood', buy: 'bought', sell: 'sold', help: 'helped', know: 'knew', read: 'read (diz "réd")', write: 'wrote', open: 'opened', close: 'closed', live: 'lived', prefer: 'preferred', start: 'started', come: 'came', say: 'said', stay: 'stayed', visit: 'visited', do: 'did', cook: 'cooked', finish: 'finished', talk: 'talked', take: 'took', wash: 'washed', learn: 'learned' };
+const terceira = v => v === 'have' ? 'has' : /(sh|ch|s|x|o)$/.test(v) ? v + 'es' : /[^aeiou]y$/.test(v) ? v.slice(0, -1) + 'ies' : v + 's';
+const flexao = v => { const m = /^to (\w+)$/.exec(v.en); return m && PASSADO[m[1]] ? [['Eu, você, nós, eles', `I ${m[1]}`], ['Ele, ela', `she ${terceira(m[1])}`], ['Passado, todos', `I ${PASSADO[m[1]]}`]] : null; };
+// Mostra a frase inteira já preenchida, não só a palavra que faltava.
+const completa = x => { if (!x.p?.includes('___')) return ''; const r = x.certa.split(' / '); let i = 0; return x.p.replace(/___/g, () => r[Math.min(i++, r.length - 1)]).replace(/^Resposta curta: /, '').replace(/ \([^)]*\)\.?$/, '').replace(/([.?!])\.$/, '$1'); };
 function monta({ x, l }) {
-  if (x.tipo) return { id: x.id, l, pede: TITULO[x.tipo], texto: x.p || '', certa: x.certa, opcoes: mistura([x.certa, ...x.erradas]), exp: x.tipo === 'o' ? `Tradução: ${x.exp}` : x.exp, som: x.a, falar: x.tipo === 'o' ? x.certa : ['t', 'c'].includes(x.tipo) ? x.certa : '', ouvir: x.tipo === 'o' };
+  if (x.tipo) return { id: x.id, frase: completa(x), l, pede: TITULO[x.tipo], texto: x.p || '', certa: x.certa, opcoes: mistura([x.certa, ...x.erradas]), regra: true, exp: x.tipo === 'o' ? `Tradução: ${x.exp}` : x.exp, som: x.a, falar: ['o', 't', 'c'].includes(x.tipo) ? x.certa : '', ouvir: x.tipo === 'o' };
   const base = [...mistura(l.vocab.filter(v => grupo(v) === grupo(x))), ...mistura(l.vocab)], fora = [];
   const extra = mistura(L.filter(k => k !== l).flatMap(k => k.vocab)).filter(v => grupo(v) === grupo(x));
   for (const v of [...base, ...extra]) if (fora.length < 3 && v !== x && !parecido(v, x) && !fora.some(f => parecido(f, v))) fora.push(v);
   const modo = x.a && Math.random() < .3 ? 'o' : Math.random() < .5 ? 'e' : 'p', campo = modo === 'p' ? 'en' : 'pt';
   const ex = x.ex ? `Exemplo: ${x.ex[0]}${x.ex[1] ? ` (${x.ex[1]})` : ''}` : '';
   return { id: x.id, l, pede: modo === 'o' ? 'Ouça a palavra. O que ela significa?' : modo === 'e' ? 'O que significa?' : 'Como se diz em inglês?',
-    texto: modo === 'o' ? '' : modo === 'e' ? x.en : x.pt, certa: x[campo], opcoes: mistura([x, ...fora].map(v => v[campo])), exp: ex, frase: `${x.en} = ${x.pt}`,
+    texto: modo === 'o' ? '' : modo === 'e' ? x.en : x.pt, certa: x[campo], opcoes: mistura([x, ...fora].map(v => v[campo])), exp: ex, flexao: flexao(x), frase: `${x.en} = ${x.pt}`,
     traduz: Object.fromEntries(fora.map(v => [v[campo], `${v.en} = ${v.pt}`])), som: x.a, falar: x.en, ouvir: modo === 'o' };
 }
+const ordem = a => { const n = a.filter(x => !P.ok[x.id]), v = mistura(a.filter(x => P.ok[x.id])); return [...n.filter(x => P.erro[x.id]), ...n.filter(x => !P.erro[x.id]), ...v]; };
+// Rodada normal: gramática e frases primeiro, com duas palavras para variar.
 function escolhe(l) {
-  const ordem = a => { const n = a.filter(x => !P.ok[x.id]), s = mistura(a.filter(x => P.ok[x.id])); return [...n.filter(x => P.erro[x.id]), ...n.filter(x => !P.erro[x.id]), ...s]; };
-  const novos = a => a.filter(x => !P.ok[x.id]).length;
-  const v = ordem(l.vocab), q = ordem(l.perguntas);
-  const total = Math.min(10, v.length + q.length);
-  let nv = Math.min(v.length, novos(l.perguntas) ? 5 : 8, total);
-  if (novos(l.vocab) < nv) nv = Math.max(novos(l.vocab), Math.min(v.length, 3));
-  nv = Math.max(nv, total - q.length);
-  return [...v.slice(0, nv), ...q.slice(0, total - nv)].map(x => ({ x, l }));
+  const g = ordem(l.perguntas.filter(x => x.tipo === 'g')), f = ordem(l.perguntas.filter(x => x.tipo !== 'g')), nv = Math.min(2, l.vocab.length);
+  const novo = a => a.filter(x => !P.ok[x.id]).length;
+  let ng = Math.min(5, g.length); if (novo(f) < 8 - ng) ng = Math.min(g.length, Math.max(ng, 8 - novo(f))); else if (novo(g) < ng) ng = novo(g);
+  const p = [...g.slice(0, ng), ...f.slice(0, 10 - nv - ng)];
+  return [...p.slice(0, 4), ...ordem(l.vocab).slice(0, nv), ...p.slice(4)].map(x => ({ x, l }));
 }
+const soPalavras = l => ordem(l.vocab).slice(0, 10).map(x => ({ x, l }));
+const G_REV = l => l.n % 2 ? 'Regras de gramática' : 'Regras para revisar';
+const htmlRegras = l => l.regras.map(r => `<section class="regra"><h3>${esc(r.t)}</h3><p>${esc(r.e)}</p>
+  <table>${r.rot ? `<tr>${r.rot.map(t => `<th scope="col">${esc(t)}</th>`).join('')}</tr>` : ''}${r.tab.map(([a, b]) => `<tr><td lang="en"><b>${esc(a)}</b></td><td>${esc(b)}</td></tr>`).join('')}</table>
+  ${r.erro ? `<p class="ex-erro">${I.nao}<span><span class="so-leitor">Errado: </span>${esc(r.erro[0])}</span></p><p class="ex-certo">${I.sim}<span><span class="so-leitor">Certo: </span>${esc(r.erro[1])}</span></p>` : ''}</section>`).join('');
 
 // ---- Telas ----
 const mostra = (html, cls = '') => { para(); tela.className = cls; tela.innerHTML = html; scrollTo(0, 0); };
@@ -112,25 +121,27 @@ function licao(l) {
   const p = pct(l), d = l.dialogo;
   mostra(`<div class="barra"><button class="icone" id="volta" aria-label="Voltar ao início">${I.volta}</button><span>Lição ${l.n}</span></div>
     <div class="miolo licao" style="padding-top:8px"><h1>${esc(l.titulo)}</h1>
-    <button class="principal" id="vai"><b>${p ? 'Continuar as perguntas' : 'Começar as perguntas'}</b>10 perguntas, uns 5 minutos${p ? `. Você já tem ${p}%` : ''}</button>
+    <button class="principal" id="vai"><b>${p ? 'Continuar as perguntas' : 'Começar as perguntas'}</b>10 perguntas de gramática e frases${p ? `. Você já tem ${p}%` : ''}</button>
+    ${l.regras.length ? `<h2>${G_REV(l)}</h2>${htmlRegras(l)}` : ''}
     <h2>Para lembrar</h2><ul class="dicas">${l.dicas.map(t => `<li>${esc(t)}</li>`).join('')}</ul>
     ${d ? `<h2>Diálogo</h2><button class="ouvir" id="dial">${I.som}<span>Ouvir o diálogo<small>Acompanhe lendo abaixo</small></span></button><ul class="conversa">${d.linhas.map(t => `<li lang="en">${esc(t)}</li>`).join('')}</ul>` : ''}
-    ${l.vocab.length ? `<h2>Palavras</h2><p class="pct">Toque para ouvir</p><ul class="palavras">${l.vocab.map((v, i) => `<li><button data-v="${i}">${I.som}<b lang="en">${esc(v.en)}</b><span>${esc(v.pt)}</span></button></li>`).join('')}</ul>` : ''}
+    ${l.vocab.length ? `<h2>Palavras</h2><button class="botao claro" id="pal">Treinar só as palavras</button><p class="pct" style="margin-top:10px">Toque em uma palavra para ouvir</p><ul class="palavras">${l.vocab.map((v, i) => `<li><button data-v="${i}">${I.som}<b lang="en">${esc(v.en)}</b><span>${esc(v.pt)}</span></button></li>`).join('')}</ul>` : ''}
     ${l.pensamento ? `<h2>Pensamento da lição</h2><button class="ouvir" id="pens">${I.som}<span><span lang="en">${esc(l.pensamento.en)}</span><small>${esc(l.pensamento.pt)}</small></span></button>` : ''}
     </div>`);
   $('#volta').onclick = inicio;
   $('#vai').onclick = () => quiz(escolhe(l), l);
+  if ($('#pal')) $('#pal').onclick = () => quiz(soPalavras(l), l, true);
   const liga = (b, a, t) => { if (b) b.onclick = () => b.classList.contains('tocando') ? para() : toca(l, a, t, b); };
   if (d) liga($('#dial'), d.a, d.linhas.join(' '));
   if (l.pensamento) liga($('#pens'), l.pensamento.a, l.pensamento.en);
   tela.querySelectorAll('[data-v]').forEach(b => { const v = l.vocab[+b.dataset.v]; liga(b, v.a, v.en); });
 }
 
-function quiz(lista, l) {
+function quiz(lista, l, palavras) {
   const fila = [...lista], total = lista.length; let i = 0, certas = 0;
   const sai = () => l ? licao(l) : inicio();
   const passo = () => {
-    if (i >= fila.length) return fim(certas, total, l);
+    if (i >= fila.length) return fim(certas, total, l, palavras);
     const it = fila[i], q = monta(it);
     if (fila[i + 1]) carrega(fila[i + 1].l).catch(() => { });
     mostra(`<div class="barra"><button class="icone" id="sai" aria-label="Sair">${I.nao}</button><div class="trilho" role="progressbar" aria-label="Progresso" aria-valuemin="0" aria-valuemax="${fila.length}" aria-valuenow="${i}"><i style="width:${i / fila.length * 100}%"></i></div><span class="pct">${i + 1}/${fila.length}</span></div>
@@ -167,23 +178,25 @@ function resposta(q, r, ok, segue) {
     <div><p class="rot">${ok ? 'Sua resposta' : 'A resposta certa é'}</p><p class="frase">${esc(q.frase || q.certa)}</p></div>
     ${outra ? `<p>A que você marcou: ${esc(outra)}.</p>` : ''}
     ${q.exp ? `<p>${esc(q.exp)}</p>` : ''}
+    ${q.flexao ? `<table>${q.flexao.map(([a, b]) => `<tr><td>${a}</td><td lang="en"><b>${esc(b)}</b></td></tr>`).join('')}</table>` : ''}
+    ${q.regra && q.l.regras.length ? `<details><summary>Ver a regra de gramática</summary>${htmlRegras(q.l)}</details>` : ''}
     ${q.falar ? `<button class="botao claro" id="ouve">Ouvir em inglês</button>` : ''}
     <button class="botao" id="segue">Continuar</button></div>`, vai);
   if (q.falar) $('#ouve').onclick = () => toca(q.l, q.som, q.falar);
   $('#segue').onclick = vai; $('#segue').focus({ preventScroll: true });
 }
 
-function fim(certas, total, l) {
+function fim(certas, total, l, palavras) {
   const f = (l || L[Math.random() * L.length | 0]).pensamento, p = l ? pct(l) : 0;
-  const prox = l && pronta(l) && L[L.indexOf(l) + 1];
+  const prox = l && !palavras && pronta(l) && L[L.indexOf(l) + 1];
   mostra(`<div class="miolo fim"><h1>${certas === total ? 'Tudo certo!' : certas >= total * .7 ? 'Ótimo treino!' : 'Bom treino!'}</h1>
     <p><span class="nota">${certas}</span> de ${total} certas na primeira tentativa</p>
-    ${l ? `<div class="trilho" style="flex:none" role="img" aria-label="${p}% da lição"><i style="width:${p}%"></i></div><p>${pronta(l) ? `Lição ${l.n} completa, com ${p}%.` : `Lição ${l.n}: ${p}%. Com 80% ela fica completa.`}</p>` : ''}
+    ${l && !palavras ? `<div class="trilho" style="flex:none" role="img" aria-label="${p}% da lição"><i style="width:${p}%"></i></div><p>${pronta(l) ? `Lição ${l.n} completa, com ${p}%.` : `Lição ${l.n}: ${p}%. Com 80% ela fica completa.`}</p>` : ''}
     ${certas < total ? '<p>O que você errou fica guardado em "Rever meus erros".</p>' : ''}
     ${prox ? `<button class="botao" id="prox">Ir para a lição ${prox.n}</button>` : l ? '<button class="botao" id="mais">Mais 10 perguntas</button>' : ''}
     <button class="botao ${l ? 'claro' : ''}" id="casa">Voltar ao início</button>
     ${f ? `<div class="frase-dia"><p lang="en"><b>${esc(f.en)}</b></p><p>${esc(f.pt)}</p></div>` : ''}</div>`);
-  if (prox) $('#prox').onclick = () => licao(prox); else if (l) $('#mais').onclick = () => quiz(escolhe(l), l);
+  if (prox) $('#prox').onclick = () => licao(prox); else if (l) $('#mais').onclick = () => quiz(palavras ? soPalavras(l) : escolhe(l), l, palavras);
   $('#casa').onclick = inicio;
 }
 
@@ -213,6 +226,10 @@ function instala() {
 async function guarda() {
   if (!('serviceWorker' in navigator) || !('caches' in self)) return;
   try {
+    const tinha = !!navigator.serviceWorker.controller; let nova = false;
+    const aplica = () => { if (nova && $('#ir') && !aviso.open) location.reload(); };
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (tinha) { nova = true; aplica(); } });
+    tela.addEventListener('click', () => setTimeout(aplica, 0));
     const reg = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
     document.addEventListener('visibilitychange', () => { if (!document.hidden && navigator.onLine) reg.update().catch(() => { }); });
     navigator.storage?.persist?.().catch(() => { });

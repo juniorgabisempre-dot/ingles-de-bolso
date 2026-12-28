@@ -1,5 +1,5 @@
 // Gerado por ferramentas/build.py. Guarda o app no aparelho para abrir sem internet.
-const V = 'app-0347bd0d91', AUDIO = 'audios-v1', FILES = ["./", "index.html", "app.js", "estilo.css", "licoes.json", "manifest.webmanifest", "fontes/titulo.woff2", "icone-180.png", "icone-512.png"];
+const V = 'app-191cf28082', AUDIO = 'audios-v1', FILES = ["./", "index.html", "app.js", "estilo.css", "licoes.json", "manifest.webmanifest", "fontes/titulo.woff2", "icone-180.png", "icone-512.png"];
 self.addEventListener('install', e => e.waitUntil(
   caches.open(V).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(

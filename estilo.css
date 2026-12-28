@@ -97,3 +97,15 @@ select{width:100%;background:var(--caixa);padding:0 14px;font-size:20px}
 .fim h1{font-size:40px}.nota{font:400 88px/1 Titulo,sans-serif;color:var(--azul)}
 .frase-dia{background:var(--caixa);border-radius:14px;padding:16px}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.regra{background:var(--caixa);border-radius:14px;padding:16px;display:grid;gap:10px}
+.regra+.regra{margin-top:12px}.regra h3{font-size:20px}
+table{width:100%;border-collapse:collapse;font-size:16px}
+td,th{padding:7px 8px 7px 0;text-align:left;vertical-align:top;border-top:1px solid var(--borda);width:50%}
+th{font-weight:400;color:var(--suave);font-size:15px}
+.ex-erro,.ex-certo{display:flex;gap:8px;align-items:flex-start;font-weight:600}
+.ex-erro svg,.ex-certo svg{flex:none;width:22px;height:22px;margin-top:2px}
+.ex-erro{color:light-dark(#b0300b,#ff9b7a)}.ex-erro>span{text-decoration:line-through;text-decoration-thickness:1px}
+.ex-certo{color:light-dark(#0b7a43,#6ddba0)}
+summary{min-height:48px;display:flex;align-items:center;color:var(--azul);font-weight:600;cursor:pointer}
+summary::before{content:"+";font-size:24px;width:24px}details[open] summary::before{content:"\2212"}
+.so-leitor{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
