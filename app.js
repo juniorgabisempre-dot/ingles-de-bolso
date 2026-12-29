@@ -218,12 +218,13 @@ function inicio() {
       <button class="cab" data-m="${m.n}" aria-expanded="${ab}"><span class="num">${m.n}</span><span><b>Módulo ${m.n}: ${esc(m.titulo)}</b><small>${m.fim ? 'Pausado' : 'Vigente'}, ${periodo(m)}</small></span><span class="pct">${f}/${x.length}</span></button>
       ${ab ? `${trilha(m)}${m.fim ? '<p class="legenda">Módulo pausado. Você ainda pode abrir as lições para revisar.</p>' : ''}` : ''}</section>`; }).join('')}
     <p class="torcida"><img src="escudo.png" alt="" width="87" height="110">Vai, Corinthians!</p><p class="offline" role="status">${esc(textoOffline)}</p>
-    <div class="rodapes"><button class="rodape" id="perfil">Mudar nome ou meta</button><button class="rodape" id="priv">Privacidade e segurança</button></div></div>`, 'casa');
+    <div class="rodapes"><button class="rodape" id="evo">Guardar minha evolução</button><button class="rodape" id="perfil">Mudar nome ou meta</button><button class="rodape" id="priv">Privacidade e segurança</button></div></div>`, 'casa');
   balao(et, ma);
   $('#ir').onclick = () => s ? retomar() : tudo ? quiz(mistura(es.flatMap(montaProva)).slice(0, 10), { k: 'rever' }) : comeca(et, falta);
   $('#lembra').onclick = lembrete;
   $('#priv').onclick = privacidade;
   $('#perfil').onclick = () => apresenta();
+  $('#evo').onclick = () => evolucao();
   if ($('#instala')) $('#instala').onclick = instala;
   if ($('#rever')) $('#rever').onclick = () => quiz(mistura(Object.keys(P.erro).filter(k => itens.has(k))).slice(0, 10).map(k => itens.get(k)), { k: 'rever' });
   const fica = f => () => { const y = scrollY; f(); inicio(); scrollTo(0, y); };
@@ -239,10 +240,10 @@ function apresenta(passo = 0) {
   const cena = (texto, resto) => { mostra(`<div class="miolo oi"><span class="rosto grande">${I.aviao}</span><div class="fala"><h1>${texto}</h1></div>${resto}</div>`, ''); };
   if (passo === 0) {
     cena('Oi! Eu vou com você até Miami. Como você se chama?', `<label class="so-leitor" for="nome">Seu nome</label><input id="nome" type="text" maxlength="20" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done" placeholder="Seu nome ou apelido">
-      <button class="botao" id="segue">Continuar</button><p class="legenda">Fica só neste aparelho. O app não pede e-mail nem senha.</p>
+      <button class="botao" id="segue">Continuar</button><p class="legenda">Fica só neste aparelho. O app não pede e-mail nem senha.</p>${P.apres ? '' : '<button class="rodape" id="evo">Já uso em outro celular</button>'}
       ${ios && !instalado() ? `<div class="regra"><p>Instale o app antes de começar. O que você faz aqui no Safari não passa para o app instalado.</p><button class="botao claro" id="inst">Ver como instalar</button></div>` : ''}`);
     const c = $('#nome'), vai = () => { P.nome = limpa(c.value); salva(); apresenta(1); }; c.value = P.nome;
-    $('#segue').onclick = vai; c.onkeydown = e => { if (e.key === 'Enter') vai(); }; if ($('#inst')) $('#inst').onclick = instala;
+    $('#segue').onclick = vai; c.onkeydown = e => { if (e.key === 'Enter') vai(); }; if ($('#inst')) $('#inst').onclick = instala; if ($('#evo')) $('#evo').onclick = () => evolucao(true);
   } else if (passo === 1) {
     cena(`Prazer${n}! O que você mais quer fazer em Miami?`, `<div class="opcoes">${[['compras', 'Fazer compras'], ['passeios', 'Passear'], ['comida', 'Comer bem'], ['praia', 'Curtir a praia']].map(([k, t]) => `<button data-q="${k}">${t}</button>`).join('')}</div>`);
     tela.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { P.quer = b.dataset.q; salva(); apresenta(2); });
@@ -359,7 +360,8 @@ function fimProva(certas, total, e, fila) {
     <h1>${prox ? `Passou${esc(voc())}!` : `Chegou a Miami${esc(voc())}!`}</h1>${e.faz ? `<p class="ja">Agora você já consegue <b>${esc(e.faz)}</b>.</p>` : ''}
     ${e.frases.length ? `<p class="legenda">Estoure os balões e veja o que você já sabe dizer:</p><div class="baloes">${e.frases.map((f, i) => `<button data-b="${i}" aria-label="Balão ${i + 1}"><span>${i + 1}</span></button>`).join('')}</div><div id="frases" class="frases" role="status"></div>` : ''}
     <div class="caminho"><span>${caminho(M.find(m => m.n === e.mod))}% do caminho</span><div class="trilho solto"><i data-pct="${caminho(M.find(m => m.n === e.mod))}"></i></div></div>
-    ${prox ? `<button class="botao" id="prox">Abrir a etapa ${prox.num}${prox.titulo ? `: ${esc(prox.titulo)}` : ''}</button>` : ''}<button class="botao ${prox ? 'claro' : ''}" id="casa">Voltar ao início</button></div>`);
+    ${prox ? `<button class="botao" id="prox">Abrir a etapa ${prox.num}${prox.titulo ? `: ${esc(prox.titulo)}` : ''}</button>` : ''}<button class="botao ${prox ? 'claro' : ''}" id="casa">Voltar ao início</button><button class="rodape" id="evo">Guardar minha evolução</button></div>`);
+  $('#evo').onclick = () => evolucao();
   tela.querySelectorAll('[data-b]').forEach(b => b.onclick = () => { const f = e.frases[+b.dataset.b]; b.disabled = true; b.classList.add('estourou'); $('#frases').insertAdjacentHTML('beforeend', `<p><b lang="en">${esc(f[0])}</b><br>${esc(f[1])}</p>`); para(); fala(f[0]); });
   if (prox) $('#prox').onclick = () => { const l = proxLicao(prox); if (l) licao(l); else inicio(); }; $('#casa').onclick = inicio;
 }
@@ -377,13 +379,72 @@ function lembrete() {
   const s = $('#hora'), a = $('#cal'), liga = () => { a.href = `lembrete/${s.value}.ics`; };
   s.onchange = liga; liga(); a.onclick = () => { P.lembrete = s.value; salva(); }; $('#fecha').onclick = fecha;
 }
+// ---- Guardar e trazer a evolução: um código que a própria pessoa copia. Nada passa por servidor. ----
+const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+const resumo = t => { let h = 0x811c9dc5; for (const c of new TextEncoder().encode(t)) h = Math.imul(h ^ c, 0x01000193) >>> 0; h ^= h >>> 15; h = Math.imul(h, 0x85ebca6b) >>> 0; h ^= h >>> 13; h >>>= 0; let r = ''; for (let i = 0; i < 4; i++) { r += B64[h & 63]; h >>>= 6; } return r; };
+const paraB64 = t => btoa(String.fromCharCode(...new TextEncoder().encode(t))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const deB64 = t => new TextDecoder().decode(Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)));
+function geraCodigo() {
+  const { nome, quer, meta, lembrete, provas, feitas } = P, dias = Object.fromEntries(Object.entries(P.dias).sort().slice(-40));
+  const ids = o => Object.keys(o).filter(k => itens.has(k)).map(resumo).join('');
+  const c = `INGLES1.${paraB64(JSON.stringify({ nome, quer, meta, lembrete, provas, feitas, dias }))}.${ids(P.ok)}.${ids(P.erro)}`;
+  return `${c}.${resumo(c)}`;
+}
+function leCodigo(t) {
+  const m = /INGLES1\.([\w-]+)\.([\w-]*)\.([\w-]*)\.([\w-]{4})/.exec(String(t).replace(/\s+/g, '')); if (!m) return null;
+  if (resumo(`INGLES1.${m[1]}.${m[2]}.${m[3]}`) !== m[4]) return null;
+  try {
+    const por = new Map([...itens.keys()].map(k => [resumo(k), k])), ids = x => Object.fromEntries((x.match(/.{4}/g) || []).map(h => por.get(h)).filter(Boolean).map(k => [k, 1]));
+    return confere({ ...JSON.parse(deB64(m[1])), ok: ids(m[2]), erro: ids(m[3]), apres: 1 });
+  } catch { return null; }
+}
+// Junta em vez de trocar: o que já existe neste aparelho nunca é apagado.
+function junta(n) {
+  const maior = (a, b) => { const r = { ...a }; for (const k in b) r[k] = Math.max(r[k] || 0, b[k]); return r; };
+  const ok = { ...n.ok, ...P.ok }; for (const k in P.erro) delete ok[k];
+  const erro = { ...P.erro }; for (const k in n.erro) if (!ok[k]) erro[k] = 1;
+  P = { ...P, nome: n.nome || P.nome, quer: n.quer, meta: n.meta, lembrete: P.lembrete, apres: 1, ok, erro, provas: maior(P.provas, n.provas), feitas: maior(P.feitas, n.feitas), dias: maior(P.dias, n.dias) };
+  salva();
+}
+function evolucao(soTrazer) {
+  const fecha = () => { aviso.close(); if (!soTrazer) inicio(); };
+  abre(`<div class="faixa neutra">${I.baixar}<h2 id="aviso-t">${soTrazer ? 'Trazer minha evolução' : 'Guardar minha evolução'}</h2></div><div class="corpo">
+    ${soTrazer ? '' : `<p>Vai trocar de celular ou apagar o app? Copie seu código e guarde nas Notas. Ele leva seu nome, seus acertos e suas provas.</p>
+    <button class="botao" id="copia">Copiar meu código</button>${navigator.share ? '<button class="botao claro" id="manda">Enviar para mim</button>' : ''}
+    <p class="rot" id="copia-t" role="status">O código guarda até hoje. Copie um novo de vez em quando.</p>
+    <h2>Já tem um código?</h2>`}
+    <label for="codigo">Cole aqui o código que você guardou</label>
+    <input id="codigo" type="text" maxlength="30000" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="INGLES1...">
+    <button class="botao claro" id="traz">Trazer minha evolução</button><p class="rot" id="traz-t" role="status"></p>
+    <button class="botao claro" id="fecha">Fechar</button></div>`, fecha);
+  const cod = $('#codigo'); let achado = null;
+  if (!soTrazer) {
+    $('#copia').onclick = async () => {
+      const c = geraCodigo();
+      try { await navigator.clipboard.writeText(c); $('#copia-t').textContent = 'Copiado! Agora abra o app Notas, crie uma nota e cole.'; }
+      catch { cod.value = c; cod.focus(); cod.select(); $('#copia-t').textContent = 'Não consegui copiar sozinho. O código está no campo abaixo, já selecionado: toque em Copiar.'; }
+    };
+    if ($('#manda')) $('#manda').onclick = () => navigator.share({ text: geraCodigo() }).then(() => { $('#copia-t').textContent = 'Enviado. Guarde essa mensagem.'; }).catch(() => { });
+  }
+  cod.oninput = () => { achado = null; $('#traz').textContent = 'Trazer minha evolução'; $('#traz-t').textContent = ''; };
+  $('#traz').onclick = () => {
+    if (achado) { junta(achado); aviso.close(); aberto = etAberta = 0; return inicio(); }
+    achado = leCodigo(cod.value);
+    if (!achado) { $('#traz-t').textContent = 'Esse código não está completo. Copie de novo, do começo ao fim.'; return; }
+    const n = Object.values(achado.provas).filter(v => v >= PASSA).length;
+    $('#traz-t').textContent = `Achei a evolução${achado.nome ? ` de ${achado.nome}` : ''}: ${Object.keys(achado.ok).length} acertos e ${n} ${n === 1 ? 'prova vencida' : 'provas vencidas'}. O que já existe neste aparelho continua.`;
+    $('#traz').textContent = 'Confirmar e trazer';
+  };
+  $('#fecha').onclick = fecha;
+}
+
 function privacidade() {
   const fecha = () => { aviso.close(); inicio(); };
   abre(`<div class="faixa neutra">${I.cadeado}<h2 id="aviso-t">Privacidade e segurança</h2></div><div class="corpo">
     <p><b>Este app nunca pede e-mail, senha, telefone, CPF ou cartão.</b> Ele só pergunta seu nome ou apelido, que não sai deste aparelho. Se alguma tela ou mensagem pedir isso em nome dele, é golpe: feche e avise quem mandou o app para você.</p>
     <p>Não tem cadastro, propaganda nem rastreador. Ele não vê seus contatos, fotos, localização nem microfone.</p>
     <p class="rot">O que fica guardado, só neste aparelho</p>
-    <ul class="dicas"><li>Seu nome ou apelido, seu objetivo em Miami e sua meta</li><li>As perguntas que você acertou e errou, as provas e onde você parou</li><li>Os dias em que estudou</li><li>A hora do lembrete</li></ul>
+    <ul class="dicas"><li>Seu nome ou apelido, seu objetivo em Miami e sua meta</li><li>As perguntas que você acertou e errou, as provas e onde você parou</li><li>Os dias em que estudou</li><li>A hora do lembrete</li></ul><p>O código de "Guardar minha evolução" só sai daqui se você copiar ou enviar.</p>
     <p>Ao baixar o app e as atualizações, o GitHub, que hospeda a página, registra o endereço de internet (IP) da visita, como fazem os sites em geral.</p>
     <p class="rot">Seu link certo</p><p class="frase">juniorgabisempre-dot.github.io/ingles-de-bolso</p>
     <button class="botao claro" id="apaga">Apagar meus dados deste aparelho</button>
