@@ -11,6 +11,8 @@ const I = {
   rever: svg('<path d="M4 12a8 8 0 1 0 2.500-5.800M4 4.500V9h4.500"/>'), baixar: svg('<path d="M12 4v11M7.500 11l4.500 4.500 4.500-4.500M5 20h14"/>'),
   aviao: svg('<path d="M21 12c0-1-1-1.700-2.200-1.700H14L9 3.500H7l2.500 6.800H5.500L3.500 8H2l1.300 4L2 16h1.500l2-2.300h4L7 20.500h2l5-6.800h4.800C20 13.700 21 13 21 12z" fill="currentColor" stroke="none"/>'),
   cadeado: svg('<rect x="5" y="10.500" width="14" height="10" rx="2"/><path d="M8 10.500V7.500a4 4 0 0 1 8 0v3"/>'),
+  cartao: svg('<path d="M6 21V4M6 5h11l-2.500 3.500L17 12H6"/>'),
+  prox: svg('<path d="M5 12h14M13 6l6 6-6 6"/>'),
   trem: svg('<rect x="5" y="3.500" width="14" height="13.500" rx="3"/><path d="M5 10.500h14M8 20.500l1.500-3M16 20.500l-1.500-3M8.500 13.900h.1M15.400 13.900h.1"/>')
 };
 
@@ -18,19 +20,36 @@ const I = {
 const CHAVE = 'ingles-de-bolso-1';
 // O que vem do aparelho é conferido antes de usar: só números nos registros e só hora válida no lembrete.
 const registro = o => Object.fromEntries(Object.entries(o && typeof o === 'object' && !Array.isArray(o) ? o : {}).filter(([k, v]) => k.length < 200 && Number.isFinite(v)));
-const confere = o => ({ ok: registro(o?.ok), erro: registro(o?.erro), dias: registro(o?.dias), lembrete: /^([01]\d|2[0-3])[03]0$/.test(o?.lembrete) ? String(o.lembrete) : '' });
+const limpa = s => typeof s === 'string' ? s.replace(/[^\p{L}\p{M}' .-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 20) : '';
+const QUER = { compras: 'compras', passeios: 'passeios', comida: 'comer bem', praia: 'curtir a praia' };
+const sessaoOk = s => s && ['licao', 'prova', 'rever'].includes(s.k) && Array.isArray(s.fila) && s.fila.length < 100 && s.fila.every(x => Array.isArray(x) && typeof x[0] === 'string') && [s.n, s.i, s.certas, s.total].every(Number.isInteger) && s.i >= 0 && s.i < s.fila.length
+  ? { k: s.k, n: s.n, pal: !!s.pal, fila: s.fila.map(x => [x[0], x[1] ? 1 : 0]), i: s.i, certas: s.certas, total: s.total } : null;
+const confere = o => ({ nome: limpa(o?.nome), quer: Object.hasOwn(QUER, o?.quer) ? o.quer : 'compras', meta: [10, 20, 30].includes(o?.meta) ? o.meta : 10, apres: o?.apres ? 1 : 0, provas: registro(o?.provas), feitas: registro(o?.feitas), sessao: sessaoOk(o?.sessao), ok: registro(o?.ok), erro: registro(o?.erro), dias: registro(o?.dias), lembrete: /^([01]\d|2[0-3])[03]0$/.test(o?.lembrete) ? String(o.lembrete) : '' });
 let P = confere(null);
 try { P = confere(JSON.parse(localStorage.getItem(CHAVE) || '{}')); } catch { }
 const salva = () => { try { localStorage.setItem(CHAVE, JSON.stringify(P)); } catch { } };
 const dia = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
-let L = [], M = [], aberto = 0, itens = new Map();
+let L = [], M = [], E = [], aberto = 0, etAberta = 0, itens = new Map();
 const itensDe = l => [...l.vocab, ...l.perguntas];
 const pct = l => { const t = l.perguntas; return Math.floor(t.filter(x => P.ok[x.id]).length / t.length * 100); };
-const pronta = l => pct(l) >= 80;
+const pronta = l => !!P.feitas[l.n] || pct(l) >= 80;
 const atual = () => M.find(m => !m.fim) || M[M.length - 1];
 const doMod = m => L.filter(l => l.mod === m.n);
-const proxima = () => { const a = doMod(atual()); return a.find(l => !pronta(l)) || a[a.length - 1]; };
+
+// ---- Etapas: 3 lições e uma prova; passar na prova abre a etapa seguinte ----
+const PASSA = 70;
+const etapas = m => E.filter(e => e.mod === m.n), licoesDe = e => L.filter(l => e.licoes.includes(l.n));
+const passou = e => P.provas[e.ini] >= PASSA;
+const mexeu = l => itensDe(l).some(x => P.ok[x.id] || P.erro[x.id]);
+const liberada = e => { const m = M.find(x => x.n === e.mod), es = etapas(m), i = es.indexOf(e); return !!m.fim || i === 0 || passou(es[i - 1]) || licoesDe(e).some(mexeu); };
+const etapaDe = l => E.find(e => e.licoes.includes(l.n));
+const etAtual = m => { const es = etapas(m); return es.find(e => !passou(e)) || es[es.length - 1]; };
+const proxLicao = e => licoesDe(e).find(l => !pronta(l));
+const passos = m => etapas(m).flatMap(e => [...licoesDe(e).map(l => pronta(l) ? 1 : Math.min(pct(l) / 80, 1)), passou(e) ? 1 : 0]);
+const caminho = m => { const s = passos(m); return Math.floor(s.reduce((a, b) => a + b, 0) / s.length * 100); };
+const voc = (antes = ', ', depois = '') => P.nome ? `${antes}${P.nome}${depois}` : '';
+const seguidos = () => { let n = 0; const d = new Date(); if (!P.dias[dia(d)]) d.setDate(d.getDate() - 1); while (P.dias[dia(d)]) { n++; d.setDate(d.getDate() - 1); } return n; };
 const br = d => d.split('-').reverse().join('/');
 const periodo = m => m.fim ? `${br(m.inicio)} a ${br(m.fim)}` : `desde ${br(m.inicio)}`;
 
@@ -66,7 +85,7 @@ async function toca(l, a, texto, bt) {
 }
 
 // ---- Montagem das perguntas ----
-const TITULO = { g: 'Complete ou escolha a forma certa', t: 'Como se diz em inglês?', q: 'Escolha a resposta certa', c: 'Qual frase está certa?', o: 'Ouça e escolha o que a pessoa disse' };
+const TITULO = { m: 'Situação em Miami', g: 'Complete ou escolha a forma certa', t: 'Como se diz em inglês?', q: 'Escolha a resposta certa', c: 'Qual frase está certa?', o: 'Ouça e escolha o que a pessoa disse' };
 const grupo = v => /passado de/.test(v.pt) ? 'p' : /^to /.test(v.en) ? 'v' : /^[A-Z]/.test(v.en) ? 'M' : v.en.includes(' ') ? 'f' : 'n';
 const pedacos = s => s.toLowerCase().replace(/\(.*?\)/g, '').split(/[,;]/).map(x => x.trim()).filter(Boolean);
 const parecido = (a, b) => a.en.toLowerCase() === b.en.toLowerCase() || pedacos(a.pt).some(x => pedacos(b.pt).some(y => x === y || x.startsWith(y + ' ') || y.startsWith(x + ' ')));
@@ -74,9 +93,9 @@ const PASSADO = { need: 'needed', speak: 'spoke', drink: 'drank', eat: 'ate', wa
 const terceira = v => v === 'have' ? 'has' : /(sh|ch|s|x|o)$/.test(v) ? v + 'es' : /[^aeiou]y$/.test(v) ? v.slice(0, -1) + 'ies' : v + 's';
 const flexao = v => { const m = /^to (\w+)$/.exec(v.en); return m && PASSADO[m[1]] ? [['Eu, você, nós, eles', `I ${m[1]}`], ['Ele, ela', `she ${terceira(m[1])}`], ['Passado, todos', `I ${PASSADO[m[1]]}`]] : null; };
 // Mostra a frase inteira já preenchida, não só a palavra que faltava.
-const completa = x => { if (!x.p?.includes('___')) return ''; const r = x.certa.split(' / '); let i = 0; return x.p.replace(/___/g, () => r[Math.min(i++, r.length - 1)]).replace(/^Resposta curta: /, '').replace(/ \([^)]*\)\.?$/, '').replace(/([.?!])\.$/, '$1'); };
+const completa = x => { if (!x.p?.includes('___')) return ''; const r = x.certa.split(' / '); let i = 0; const base = x.tipo === 'm' ? /"([^"]*___[^"]*)"/.exec(x.p)?.[1] || x.p : x.p; return base.replace(/___/g, () => r[Math.min(i++, r.length - 1)]).replace(/^Resposta curta: /, '').replace(/ \([^)]*\)\.?$/, '').replace(/([.?!])\.$/, '$1'); };
 function monta({ x, l }) {
-  if (x.tipo) return { id: x.id, frase: completa(x), l, pede: TITULO[x.tipo], texto: x.p || '', certa: x.certa, opcoes: mistura([x.certa, ...x.erradas]), regra: true, exp: x.tipo === 'o' ? `Tradução: ${x.exp}` : x.exp, som: x.a, falar: ['o', 't', 'c'].includes(x.tipo) ? x.certa : '', ouvir: x.tipo === 'o' };
+  if (x.tipo) return { id: x.id, frase: completa(x), l, pede: TITULO[x.tipo], texto: x.p || '', certa: x.certa, opcoes: mistura([x.certa, ...x.erradas]), regra: true, exp: x.tipo === 'o' ? `Tradução: ${x.exp}` : x.exp, som: x.a, falar: ['o', 't', 'c'].includes(x.tipo) || x.tipo === 'm' && x.certa.includes(' ') && !x.p.includes('___') ? x.certa : '', ouvir: x.tipo === 'o' };
   const base = [...mistura(l.vocab.filter(v => grupo(v) === grupo(x))), ...mistura(l.vocab)], fora = [];
   const extra = mistura(L.filter(k => k !== l).flatMap(k => k.vocab)).filter(v => grupo(v) === grupo(x));
   for (const v of [...base, ...extra]) if (fora.length < 3 && v !== x && !parecido(v, x) && !fora.some(f => parecido(f, v))) fora.push(v);
@@ -95,6 +114,11 @@ function escolhe(l) {
   const p = [...g.slice(0, ng), ...f.slice(0, 10 - nv - ng)];
   return [...p.slice(0, 4), ...ordem(l.vocab).slice(0, nv), ...p.slice(4)].map(x => ({ x, l }));
 }
+// Prova da etapa: situações em Miami e gramática das três lições, começando pelo que ainda não foi acertado.
+function montaProva(e) {
+  const ls = licoesDe(e), sit = ordem(mistura(e.prova)).slice(0, 7), g = ordem(mistura(ls.flatMap(l => l.perguntas.filter(x => sit.length ? x.tipo === 'g' : x.tipo !== 'o'))));
+  return mistura([...sit, ...g.slice(0, 10 - sit.length)]).map(x => itens.get(x.id));
+}
 const soPalavras = l => ordem(l.vocab).slice(0, 10).map(x => ({ x, l }));
 const G_REV = l => l.num % 2 ? 'Regras de gramática' : 'Regras para revisar';
 const htmlRegras = l => l.regras.map(r => `<section class="regra"><h3>${esc(r.t)}</h3><p>${esc(r.e)}</p>
@@ -112,36 +136,123 @@ const instalado = () => navigator.standalone === true || matchMedia('(display-mo
 let textoOffline = '';
 const mostraOffline = t => { textoOffline = t; const e = $('.offline'); if (e) e.textContent = t; };
 
+// ---- Balãozinho: conversa curta, muda a cada toque ----
+let fala1 = 0;
+function recados(et, m) {
+  const r = [], es = etapas(m), ant = es[es.indexOf(et) - 1], n = P.dias[dia()] || 0, sg = seguidos();
+  if (et.faz) r.push(passou(et) ? `${P.nome ? P.nome + ', você' : 'Você'} completou o caminho. Já consegue ${et.faz}!` : `${P.nome ? P.nome + ', passando' : 'Passando'} na prova da etapa ${et.num} você já consegue ${et.faz}.`);
+  r.push('?');
+  if (ant?.frases.length) { const f = ant.frases[Math.random() * ant.frases.length | 0]; r.push(`Você já sabe dizer em Miami: “${f[0]}” ${f[1]}`); }
+  r.push(n >= P.meta ? `Meta de hoje batida${voc()}! Foram ${n} perguntas. O que vier agora é lucro.` : n ? `Faltam ${P.meta - n} perguntas para a meta de hoje${voc()}. Vamos?` : `Hoje ainda não teve inglês${voc()}. Que tal começar com 10 perguntas?`);
+  if (sg > 1) r.push(`${sg} dias seguidos estudando${voc()}! Assim Miami chega rápido.`);
+  return r;
+}
+function balao(et, m) {
+  const rs = recados(et, m), t = rs[fala1 % rs.length], b = $('#balao'); if (!b) return;
+  const outro = () => { fala1++; balao(et, m); };
+  if (t === '?') {
+    const ls = licoesDe(et).filter((l, i) => !i || mexeu(l)), x = mistura(ls.flatMap(l => l.perguntas.filter(q => q.tipo === 'g')))[0]; if (!x) return outro();
+    const op = mistura([x.certa, x.erradas[0]]);
+    b.innerHTML = `<p>Pergunta relâmpago${esc(voc())}: ${esc(x.p)}</p><div class="duas">${op.map((o, i) => `<button data-o="${i}">${esc(o)}</button>`).join('')}</div>`;
+    b.querySelectorAll('[data-o]').forEach(y => y.onclick = () => { const ok = op[+y.dataset.o] === x.certa; b.innerHTML = `<p><b>${ok ? 'Isso mesmo' : 'Quase'}${esc(voc())}!</b> ${ok ? '' : `O certo é “${esc(x.certa)}”. `}${esc(x.exp)}</p><button class="mais" id="outro">Outro balão ${I.prox}</button>`; $('#outro').onclick = outro; });
+  } else { b.innerHTML = `<p>${esc(t)}</p><button class="mais" id="outro">Outro balão ${I.prox}</button>`; $('#outro').onclick = outro; }
+}
+
+const contaErros = () => Object.keys(P.erro).filter(k => itens.has(k)).length;
+function trilha(m) {
+  const es = etapas(m), at = etAtual(m), vis = etAberta || at.ini;
+  return `<ol class="trilha">${es.map(e => {
+    const ok = passou(e), lib = liberada(e), ab = lib && e.ini === vis, ls = licoesDe(e), livre = ls.every(pronta);
+    return `<li class="${ok ? 'feita' : lib ? 'livre' : 'presa'}"><button class="et" data-e="${e.ini}" aria-expanded="${ab}"><span class="marco">${ok ? I.sim : lib ? e.num : I.cadeado}</span><span><b>${e.num}. ${esc(e.titulo || 'Etapa')}</b><small>${ok ? 'Você já consegue' : 'Para'} ${esc(e.faz || 'seguir viagem')}</small></span></button>
+      ${ab ? `<div class="nos">${ls.map(l => { const p = pct(l), f = pronta(l); return `<button data-n="${l.n}" class="${f ? 'sim' : ''}" aria-label="Lição ${l.num}: ${esc(l.titulo)}, ${p}%"><i data-pct="${f ? 100 : p / .8}"></i><span>${f ? I.sim : l.num}</span><small>Lição ${l.num}</small></button>`; }).join('')}
+        <button data-p="${e.ini}" class="prova ${ok ? 'sim' : livre ? 'pode' : 'trava'}"><span>${ok ? I.sim : livre ? I.cartao : I.cadeado}</span><small>Prova</small></button></div>` : ''}</li>`;
+  }).join('')}<li class="destino ${es.every(passou) ? 'feita' : ''}"><span class="marco">${I.aviao}</span><b>Miami 2027</b></li></ol>`;
+}
+
+function comeca(e, l) { if (l) return licao(l); quiz(montaProva(e), { k: 'prova', e }); }
+function presa(e) {
+  const es = E.filter(x => x.mod === e.mod), a = es[es.indexOf(e) - 1];
+  abre(`<div class="faixa neutra">${I.cadeado}<h2 id="aviso-t">Etapa ${e.num}: ${esc(e.titulo)}</h2></div><div class="corpo">
+    <p>${e.faz ? `Aqui você vai aprender a ${esc(e.faz)}.` : ''}</p><p>Para abrir${esc(voc())}, passe na prova da etapa ${a.num}: acerte 7 de 10.</p>
+    <button class="botao" id="fecha">Combinado</button></div>`, () => aviso.close());
+  $('#fecha').onclick = () => aviso.close();
+}
+function avisaProva(e) {
+  const f = licoesDe(e).filter(l => !pronta(l)), pode = !f.length || passou(e);
+  abre(`<div class="faixa neutra">${I.cartao}<h2 id="aviso-t">Prova da etapa ${e.num}</h2></div><div class="corpo">
+    ${pode ? `<p>São 10 perguntas sobre as 3 lições. Acerte 7${esc(voc())}, e ${e.faz ? `você já consegue ${esc(e.faz)}` : 'a próxima etapa abre'}.</p><p class="rot">Pode tentar quantas vezes quiser. Se sair no meio, continua de onde parou.</p><button class="botao" id="faz">${passou(e) ? 'Fazer de novo' : 'Começar a prova'}</button>`
+      : `<p>A prova abre quando as 3 lições chegarem a 80%.</p><p>Falta${f.length > 1 ? 'm' : ''}: ${f.map(l => `lição ${l.num} (${pct(l)}%)`).join(', ')}.</p><button class="botao" id="faz">Ir para a lição ${f[0].num}</button>`}
+    <button class="botao claro" id="fecha">Agora não</button></div>`, () => aviso.close());
+  $('#fecha').onclick = () => aviso.close(); $('#faz').onclick = () => { aviso.close(); comeca(e, pode ? null : f[0]); };
+}
+
+function retomar() {
+  const s = P.sessao, fila = s.fila.map(([id, v]) => ({ ...itens.get(id), volta: !!v }));
+  quiz(fila, { k: s.k, l: s.k === 'licao' ? L.find(l => l.n === s.n) : null, e: s.k === 'prova' ? E.find(e => e.ini === s.n) : null, pal: s.pal }, s);
+}
+const sessaoVale = () => { const s = P.sessao; return s && s.fila.every(([id]) => itens.has(id)) && (s.k === 'rever' || (s.k === 'licao' ? L : E).some(x => (s.k === 'licao' ? x.n : x.ini) === s.n)) ? s : null; };
+
 function inicio() {
-  const at = proxima(), ma = atual(), hoje = dia(), erros = Object.keys(P.erro).filter(k => itens.has(k)).length, ls = doMod(ma);
-  const feitas = ls.filter(pronta).length, mostrado = aberto || ma.n;
+  if (!P.apres) return apresenta();
+  const ma = atual(), et = etAtual(ma), falta = proxLicao(et), tudo = passou(et), erros = contaErros(), mostrado = aberto || ma.n, es = etapas(ma), ps = passos(ma), perc = caminho(ma), s = sessaoVale(), hoje = P.dias[dia()] || 0;
   const largura = [3, 1, 2, 4, 1, 2, 1, 3, 2, 1];
+  const [tit, sub] = s ? ['Continuar de onde parou', `${s.k === 'prova' ? `Prova da etapa ${E.find(e => e.ini === s.n).num}` : s.k === 'licao' ? `Lição ${L.find(l => l.n === s.n).num}` : 'Revisão dos erros'}, pergunta ${s.i + 1} de ${s.fila.length}`]
+    : tudo ? ['Treinar mais', 'Uma prova misturada para não esquecer'] : falta ? [hoje ? 'Continuar' : 'Estudar agora', `Lição ${falta.num}: ${falta.titulo}`] : [`Fazer a prova da etapa ${et.num}`, 'Acerte 7 de 10 para seguir viagem'];
   mostra(`<header class="topo"><p class="marca"><img src="escudo.png" alt="Corinthians" width="38" height="48">Inglês de bolso</p>
     <section class="passe" aria-label="Seu cartão de embarque">
-      <h1>Se prepara, Carina, para compras em Miami 2027</h1>
-      <div class="rota"><span>BRA</span><i>${I.aviao}</i><span>MIA</span></div>
-      <dl><div><dt>Módulo</dt><dd>${ma.n}</dd></div><div><dt>Lição</dt><dd>${at.num}</dd></div><div><dt>Vigente desde</dt><dd>${br(ma.inicio)}</dd></div></dl>
-      <div class="codigo" role="img" aria-label="${feitas} de ${ls.length} lições completas">${ls.map((l, i) => `<i class="${pronta(l) ? 'sim' : ''}" data-larg="${largura[i % 10]}"></i>`).join('')}</div>
-      <p class="legenda">${feitas} de ${ls.length} lições completas</p>
+      <h1>Se prepara${esc(voc(', ', ','))} para ${QUER[P.quer]} em Miami 2027</h1>
+      <div class="rota"><span>BRA</span><i class="voo" data-pct="${perc}">${I.aviao}</i><span>MIA</span></div>
+      <dl><div><dt>Módulo</dt><dd>${ma.n}</dd></div><div><dt>Etapa</dt><dd>${et.num} de ${es.length}</dd></div><div><dt>Caminho</dt><dd>${perc}%</dd></div></dl>
+      <div class="codigo" role="img" aria-label="${perc}% do caminho até Miami">${ps.map((v, i) => `<i class="${v === 1 ? 'sim' : ''}" data-larg="${largura[i % 10]}"></i>`).join('')}</div>
+      <p class="legenda">${es.filter(passou).length} de ${es.length} provas vencidas</p>
     </section>
-    <button class="principal" id="ir"><b>${P.dias[hoje] ? 'Continuar' : 'Estudar agora'}</b><span>Lição ${at.num}: ${esc(at.titulo)}</span></button></header>
-    <div class="miolo"><div class="atalhos">
+    <button class="principal" id="ir"><b>${tit}</b><span>${esc(sub)}</span></button></header>
+    <div class="miolo"><div class="conversa1"><span class="rosto">${I.aviao}</span><div id="balao" role="status"></div></div>
+    <div class="hoje"><span>Hoje: ${hoje} de ${P.meta}</span><div class="trilho" role="img" aria-label="Meta de hoje"><i data-pct="${Math.min(hoje / P.meta * 100, 100)}"></i></div></div>
+    <div class="atalhos">
       ${erros ? `<button id="rever">${I.rever}<span>Rever ${erros} ${erros === 1 ? 'erro' : 'erros'}</span></button>` : ''}
       <button id="lembra">${I.sino}<span>Lembrete${P.lembrete ? ` ${P.lembrete.slice(0, 2)}:${P.lembrete.slice(2)}` : ''}</span></button>
       ${instalado() ? '' : `<button id="instala">${I.baixar}<span>Instalar</span></button>`}</div>
-    <h2>Módulos</h2>
-    ${[...M].reverse().map(m => { const x = doMod(m), f = x.filter(pronta).length, ab = m.n === mostrado; return `<section class="modulo ${m.fim ? 'pausado' : 'vigente'}">
-      <button class="cab" data-m="${m.n}" aria-expanded="${ab}"><span class="num">${m.n}</span><span><b>${esc(m.titulo)}</b><small>${m.fim ? 'Pausado' : 'Vigente'}, ${periodo(m)}</small></span><span class="pct">${f}/${x.length}</span></button>
-      ${ab ? `<div class="grade">${x.map(l => { const p = pct(l); return `<button data-n="${l.n}" class="${pronta(l) ? 'sim' : ''} ${l === at ? 'aqui' : ''}" data-pct="${p}" aria-label="Lição ${l.num}: ${esc(l.titulo)}, ${p}%${l === at ? ', você está aqui' : ''}">${l.num}</button>`; }).join('')}</div>${m.fim ? '<p class="legenda">Módulo pausado. Você ainda pode abrir as lições para revisar.</p>' : ''}` : ''}</section>`; }).join('')}
+    <h2>Sua viagem</h2>
+    ${[...M].reverse().map(m => { const x = etapas(m), f = x.filter(passou).length, ab = m.n === mostrado; return `<section class="modulo ${m.fim ? 'pausado' : 'vigente'}">
+      <button class="cab" data-m="${m.n}" aria-expanded="${ab}"><span class="num">${m.n}</span><span><b>Módulo ${m.n}: ${esc(m.titulo)}</b><small>${m.fim ? 'Pausado' : 'Vigente'}, ${periodo(m)}</small></span><span class="pct">${f}/${x.length}</span></button>
+      ${ab ? `${trilha(m)}${m.fim ? '<p class="legenda">Módulo pausado. Você ainda pode abrir as lições para revisar.</p>' : ''}` : ''}</section>`; }).join('')}
     <p class="torcida"><img src="escudo.png" alt="" width="87" height="110">Vai, Corinthians!</p><p class="offline" role="status">${esc(textoOffline)}</p>
-    <button class="rodape" id="priv">Privacidade e segurança</button></div>`, 'casa');
-  $('#ir').onclick = () => licao(at);
+    <div class="rodapes"><button class="rodape" id="perfil">Mudar nome ou meta</button><button class="rodape" id="priv">Privacidade e segurança</button></div></div>`, 'casa');
+  balao(et, ma);
+  $('#ir').onclick = () => s ? retomar() : tudo ? quiz(mistura(es.flatMap(montaProva)).slice(0, 10), { k: 'rever' }) : comeca(et, falta);
   $('#lembra').onclick = lembrete;
   $('#priv').onclick = privacidade;
+  $('#perfil').onclick = () => apresenta();
   if ($('#instala')) $('#instala').onclick = instala;
-  if ($('#rever')) $('#rever').onclick = () => quiz(mistura(Object.keys(P.erro).filter(k => itens.has(k))).slice(0, 10).map(k => itens.get(k)), null);
+  if ($('#rever')) $('#rever').onclick = () => quiz(mistura(Object.keys(P.erro).filter(k => itens.has(k))).slice(0, 10).map(k => itens.get(k)), { k: 'rever' });
+  const fica = f => () => { const y = scrollY; f(); inicio(); scrollTo(0, y); };
   tela.querySelectorAll('[data-n]').forEach(b => b.onclick = () => licao(L.find(l => l.n === +b.dataset.n)));
-  tela.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { const y = scrollY; aberto = +b.dataset.m; inicio(); scrollTo(0, y); });
+  tela.querySelectorAll('[data-m]').forEach(b => b.onclick = fica(() => { aberto = +b.dataset.m; etAberta = 0; }));
+  tela.querySelectorAll('[data-e]').forEach(b => b.onclick = () => { const e = E.find(x => x.ini === +b.dataset.e); return liberada(e) ? fica(() => { etAberta = e.ini; })() : presa(e); });
+  tela.querySelectorAll('[data-p]').forEach(b => b.onclick = () => avisaProva(E.find(x => x.ini === +b.dataset.p)));
+}
+
+// ---- Apresentação: três perguntas rápidas, sem login. Tudo fica no aparelho. ----
+function apresenta(passo = 0) {
+  const n = esc(voc()), ios = /iPhone|iPad/.test(navigator.userAgent);
+  const cena = (texto, resto) => { mostra(`<div class="miolo oi"><span class="rosto grande">${I.aviao}</span><div class="fala"><h1>${texto}</h1></div>${resto}</div>`, ''); };
+  if (passo === 0) {
+    cena('Oi! Eu vou com você até Miami. Como você se chama?', `<label class="so-leitor" for="nome">Seu nome</label><input id="nome" type="text" maxlength="20" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done" placeholder="Seu nome ou apelido">
+      <button class="botao" id="segue">Continuar</button><p class="legenda">Fica só neste aparelho. O app não pede e-mail nem senha.</p>
+      ${ios && !instalado() ? `<div class="regra"><p>Instale o app antes de começar. O que você faz aqui no Safari não passa para o app instalado.</p><button class="botao claro" id="inst">Ver como instalar</button></div>` : ''}`);
+    const c = $('#nome'), vai = () => { P.nome = limpa(c.value); salva(); apresenta(1); }; c.value = P.nome;
+    $('#segue').onclick = vai; c.onkeydown = e => { if (e.key === 'Enter') vai(); }; if ($('#inst')) $('#inst').onclick = instala;
+  } else if (passo === 1) {
+    cena(`Prazer${n}! O que você mais quer fazer em Miami?`, `<div class="opcoes">${[['compras', 'Fazer compras'], ['passeios', 'Passear'], ['comida', 'Comer bem'], ['praia', 'Curtir a praia']].map(([k, t]) => `<button data-q="${k}">${t}</button>`).join('')}</div>`);
+    tela.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { P.quer = b.dataset.q; salva(); apresenta(2); });
+  } else if (passo === 2) {
+    cena(`Boa escolha${n}! Quantas perguntas por dia?`, `<div class="opcoes">${[[10, '10, para começar leve'], [20, '20, no ritmo certo'], [30, '30, quero chegar logo']].map(([k, t]) => `<button data-q="${k}">${t}</button>`).join('')}</div>`);
+    tela.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { P.meta = +b.dataset.q; salva(); apresenta(3); });
+  } else {
+    cena(`Combinado${n}! Funciona assim:`, `<ul class="dicas"><li>A viagem tem ${etapas(atual()).length} etapas, com 3 lições cada.</li><li>No fim de cada etapa tem uma prova. Acerte 7 de 10 e a próxima abre.</li><li>A cada prova, você descobre o que já consegue fazer em Miami.</li><li>Pode fechar quando quiser. O app lembra onde você parou.</li></ul><button class="botao" id="segue">Embarcar</button>`);
+    $('#segue').onclick = () => { P.apres = 1; salva(); fala1 = 0; inicio(); };
+  }
 }
 
 function licao(l) {
@@ -157,23 +268,26 @@ function licao(l) {
     ${l.pensamento ? `<h2>Pensamento da lição</h2><button class="ouvir" id="pens">${I.som}<span><span lang="en">${esc(l.pensamento.en)}</span><small>${esc(l.pensamento.pt)}</small></span></button>` : ''}
     </div>`);
   $('#volta').onclick = inicio;
-  $('#vai').onclick = () => quiz(escolhe(l), l);
-  if ($('#pal')) $('#pal').onclick = () => quiz(soPalavras(l), l, true);
+  $('#vai').onclick = () => quiz(escolhe(l), { k: 'licao', l });
+  if ($('#pal')) $('#pal').onclick = () => quiz(soPalavras(l), { k: 'licao', l, pal: true });
   const liga = (b, a, t) => { if (b) b.onclick = () => b.classList.contains('tocando') ? para() : toca(l, a, t, b); };
   if (d) liga($('#dial'), d.a, d.linhas.join(' '));
   if (l.pensamento) liga($('#pens'), l.pensamento.a, l.pensamento.en);
   tela.querySelectorAll('[data-v]').forEach(b => { const v = l.vocab[+b.dataset.v]; liga(b, v.a, v.en); });
 }
 
-function quiz(lista, l, palavras) {
-  const fila = [...lista], total = lista.length; let i = 0, certas = 0;
+function quiz(lista, ctx, r) {
+  const fila = [...lista], total = r ? r.total : lista.length, l = ctx.l; let i = r ? r.i : 0, certas = r ? r.certas : 0;
+  // Guarda a posição a cada resposta: fechar o app no meio não perde nada.
+  const marca = () => { P.sessao = i < fila.length ? { k: ctx.k, n: ctx.k === 'prova' ? ctx.e.ini : l?.n || 0, pal: !!ctx.pal, fila: fila.map(q => [q.x.id, q.volta ? 1 : 0]), i, certas, total } : null; salva(); };
   const sai = () => l ? licao(l) : inicio();
+  marca();
   const passo = () => {
-    if (i >= fila.length) return fim(certas, total, l, palavras);
+    if (i >= fila.length) return ctx.k === 'prova' ? fimProva(certas, total, ctx.e, fila) : fim(certas, total, l, ctx.pal);
     const it = fila[i], q = monta(it);
     if (fila[i + 1]) carrega(fila[i + 1].l).catch(() => { });
     mostra(`<div class="barra"><button class="icone" id="sai" aria-label="Sair">${I.nao}</button><div class="trilho" role="progressbar" aria-label="Progresso" aria-valuemin="0" aria-valuemax="${fila.length}" aria-valuenow="${i}"><i data-pct="${i / fila.length * 100}"></i></div><span class="pct">${i + 1}/${fila.length}</span></div>
-      <div class="miolo"><p class="pedido">${it.volta ? 'De novo: ' : ''}${esc(q.pede)}</p>${q.texto ? `<h1 class="pergunta">${esc(q.texto)}</h1>` : ''}
+      <div class="miolo"><p class="pedido">${ctx.k === 'prova' ? `Prova da etapa ${ctx.e.num}. ` : ''}${it.volta ? 'De novo: ' : ''}${esc(q.pede)}</p>${q.texto ? `<h1 class="pergunta">${esc(q.texto)}</h1>` : ''}
       ${q.ouvir ? `<button class="som" id="som" aria-label="Ouvir de novo">${I.som}</button>` : q.texto ? '' : '<div class="vao"></div>'}
       <div class="opcoes">${q.opcoes.map((o, k) => `<button data-k="${k}">${esc(o)}</button>`).join('')}</div></div>`, 'quiz');
     $('#sai').onclick = sai;
@@ -185,15 +299,16 @@ function quiz(lista, l, palavras) {
       if (!ok) b.classList.add('errada');
       P.dias[dia()] = (P.dias[dia()] || 0) + 1;
       if (ok) { if (!it.volta) { certas++; P.ok[q.id] = 1; delete P.erro[q.id]; } }
-      else { P.erro[q.id] = 1; delete P.ok[q.id]; if (!it.volta) fila.push({ ...it, volta: true }); }
-      salva(); para(); i++;
+      else { P.erro[q.id] = 1; delete P.ok[q.id]; if (!it.volta && ctx.k !== 'prova') fila.push({ ...it, volta: true }); }
+      if (pct(it.l) >= 80) P.feitas[it.l.n] = 1;
+      para(); i++; marca();
       resposta(q, r, ok, passo);
     });
   };
   passo();
 }
 
-const ELOGIO = ['Acertou!', 'Muito bem!', 'Isso mesmo!', 'Perfeito!'];
+const ELOGIO = ['Acertou', 'Muito bem', 'Isso mesmo', 'Perfeito'];
 function abre(html, aoFechar) {
   aviso.innerHTML = html; aviso.oncancel = e => { e.preventDefault(); aoFechar(); };
   if (!aviso.open) aviso.showModal(); aviso.scrollTop = 0;
@@ -201,7 +316,7 @@ function abre(html, aoFechar) {
 function resposta(q, r, ok, segue) {
   const vai = () => { para(); aviso.close(); segue(); };
   const outra = !ok && q.traduz?.[r];
-  abre(`<div class="faixa ${ok ? 'sim' : 'nao'}">${ok ? I.sim : I.nao}<h2 id="aviso-t">${ok ? ELOGIO[Math.random() * 4 | 0] : 'Quase!'}</h2></div>
+  abre(`<div class="faixa ${ok ? 'sim' : 'nao'}">${ok ? I.sim : I.nao}<h2 id="aviso-t">${ok ? ELOGIO[Math.random() * 4 | 0] : 'Quase'}${esc(voc())}!</h2></div>
     <div class="corpo">${ok ? '' : `<div><p class="rot">Você respondeu</p><p class="sua">${esc(r)}</p></div>`}
     <div><p class="rot">${ok ? 'Sua resposta' : 'A resposta certa é'}</p><p class="frase">${esc(q.frase || q.certa)}</p></div>
     ${outra ? `<p>A que você marcou: ${esc(outra)}.</p>` : ''}
@@ -216,16 +331,37 @@ function resposta(q, r, ok, segue) {
 
 function fim(certas, total, l, palavras) {
   const f = (l || L[Math.random() * L.length | 0]).pensamento, p = l ? pct(l) : 0;
-  const prox = l && !palavras && pronta(l) && doMod({ n: l.mod })[doMod({ n: l.mod }).indexOf(l) + 1];
-  mostra(`<div class="miolo fim"><h1>${certas === total ? 'Tudo certo! Vai, Corinthians!' : certas >= total * .7 ? 'Ótimo treino!' : 'Bom treino!'}</h1>
+  const e = l && etapaDe(l), prox = l && !palavras && pronta(l) && !passou(e) && (proxLicao(e) || 'prova');
+  mostra(`<div class="miolo fim"><h1>${certas === total ? `Tudo certo${esc(voc())}! Vai, Corinthians!` : `${certas >= total * .7 ? 'Ótimo' : 'Bom'} treino${esc(voc())}!`}</h1>
     <p><span class="nota">${certas}</span> de ${total} certas na primeira tentativa</p>
     ${l && !palavras ? `<div class="trilho solto" role="img" aria-label="${p}% da lição"><i data-pct="${p}"></i></div><p>${pronta(l) ? `Lição ${l.num} completa, com ${p}%.` : `Lição ${l.num}: ${p}%. Com 80% ela fica completa.`}</p>` : ''}
-    ${certas < total ? '<p>O que você errou fica guardado em "Rever meus erros".</p>' : ''}
-    ${prox ? `<button class="botao" id="prox">Ir para a lição ${prox.num}</button>` : l ? '<button class="botao" id="mais">Mais 10 perguntas</button>' : ''}
+    ${certas < total ? '<p>O que você errou fica guardado em "Rever erros", na tela inicial.</p>' : ''}
+    ${prox ? `<button class="botao" id="prox">${prox === 'prova' ? `Fazer a prova da etapa ${e.num}` : `Ir para a lição ${prox.num}`}</button>` : l ? '<button class="botao" id="mais">Mais 10 perguntas</button>' : ''}
     <button class="botao ${l ? 'claro' : ''}" id="casa">Voltar ao início</button>
     ${f ? `<div class="frase-dia"><p lang="en"><b>${esc(f.en)}</b></p><p>${esc(f.pt)}</p></div>` : ''}</div>`);
-  if (prox) $('#prox').onclick = () => licao(prox); else if (l) $('#mais').onclick = () => quiz(palavras ? soPalavras(l) : escolhe(l), l, palavras);
+  if (prox) $('#prox').onclick = () => prox === 'prova' ? avisaProva(e) : licao(prox); else if (l) $('#mais').onclick = () => quiz(palavras ? soPalavras(l) : escolhe(l), { k: 'licao', l, pal: palavras });
   $('#casa').onclick = inicio;
+}
+
+// Resultado da prova: aprovado ganha carimbo e balões com frases para usar em Miami.
+function fimProva(certas, total, e, fila) {
+  const p = Math.round(certas / total * 100), ok = p >= PASSA, es = E.filter(x => x.mod === e.mod), prox = es[es.indexOf(e) + 1];
+  P.provas[e.ini] = Math.max(P.provas[e.ini] || 0, p); etAberta = 0; salva();
+  if (!ok) {
+    const conta = new Map(); fila.filter(q => P.erro[q.x.id]).forEach(q => conta.set(q.l, (conta.get(q.l) || 0) + 1));
+    const pior = [...conta].sort((a, b) => b[1] - a[1])[0]?.[0] || licoesDe(e)[0];
+    mostra(`<div class="miolo fim"><h1>Faltou pouco${esc(voc())}!</h1><p><span class="nota">${certas}</span> de ${total}. Para passar são 7.</p>
+      <p>A lição ${pior.num} foi a que mais pegou. Dê uma olhada na regra e tente de novo. O que você acertou já ficou guardado.</p>
+      <button class="botao" id="olha">Rever a lição ${pior.num}</button><button class="botao claro" id="denovo">Tentar a prova de novo</button><button class="botao claro" id="casa">Voltar ao início</button></div>`);
+    $('#olha').onclick = () => licao(pior); $('#denovo').onclick = () => comeca(e); $('#casa').onclick = inicio; return;
+  }
+  mostra(`<div class="miolo fim festa"><div class="carimbo"><span>Aprovado</span><b>Etapa ${e.num}</b><span>${certas}/${total}</span></div>
+    <h1>${prox ? `Passou${esc(voc())}!` : `Chegou a Miami${esc(voc())}!`}</h1>${e.faz ? `<p class="ja">Agora você já consegue <b>${esc(e.faz)}</b>.</p>` : ''}
+    ${e.frases.length ? `<p class="legenda">Estoure os balões e veja o que você já sabe dizer:</p><div class="baloes">${e.frases.map((f, i) => `<button data-b="${i}" aria-label="Balão ${i + 1}"><span>${i + 1}</span></button>`).join('')}</div><div id="frases" class="frases" role="status"></div>` : ''}
+    <div class="caminho"><span>${caminho(M.find(m => m.n === e.mod))}% do caminho</span><div class="trilho solto"><i data-pct="${caminho(M.find(m => m.n === e.mod))}"></i></div></div>
+    ${prox ? `<button class="botao" id="prox">Abrir a etapa ${prox.num}${prox.titulo ? `: ${esc(prox.titulo)}` : ''}</button>` : ''}<button class="botao ${prox ? 'claro' : ''}" id="casa">Voltar ao início</button></div>`);
+  tela.querySelectorAll('[data-b]').forEach(b => b.onclick = () => { const f = e.frases[+b.dataset.b]; b.disabled = true; b.classList.add('estourou'); $('#frases').insertAdjacentHTML('beforeend', `<p><b lang="en">${esc(f[0])}</b><br>${esc(f[1])}</p>`); para(); fala(f[0]); });
+  if (prox) $('#prox').onclick = () => { const l = proxLicao(prox); if (l) licao(l); else inicio(); }; $('#casa').onclick = inicio;
 }
 
 function lembrete() {
@@ -244,10 +380,10 @@ function lembrete() {
 function privacidade() {
   const fecha = () => { aviso.close(); inicio(); };
   abre(`<div class="faixa neutra">${I.cadeado}<h2 id="aviso-t">Privacidade e segurança</h2></div><div class="corpo">
-    <p><b>Este app nunca pede e-mail, senha, telefone, CPF ou cartão.</b> Se alguma tela ou mensagem pedir isso em nome dele, é golpe: feche e avise quem mandou o app para você.</p>
+    <p><b>Este app nunca pede e-mail, senha, telefone, CPF ou cartão.</b> Ele só pergunta seu nome ou apelido, que não sai deste aparelho. Se alguma tela ou mensagem pedir isso em nome dele, é golpe: feche e avise quem mandou o app para você.</p>
     <p>Não tem cadastro, propaganda nem rastreador. Ele não vê seus contatos, fotos, localização nem microfone.</p>
     <p class="rot">O que fica guardado, só neste aparelho</p>
-    <ul class="dicas"><li>As perguntas que você acertou e errou</li><li>Os dias em que estudou</li><li>A hora do lembrete</li></ul>
+    <ul class="dicas"><li>Seu nome ou apelido, seu objetivo em Miami e sua meta</li><li>As perguntas que você acertou e errou, as provas e onde você parou</li><li>Os dias em que estudou</li><li>A hora do lembrete</li></ul>
     <p>Ao baixar o app e as atualizações, o GitHub, que hospeda a página, registra o endereço de internet (IP) da visita, como fazem os sites em geral.</p>
     <p class="rot">Seu link certo</p><p class="frase">juniorgabisempre-dot.github.io/ingles-de-bolso</p>
     <button class="botao claro" id="apaga">Apagar meus dados deste aparelho</button>
@@ -288,8 +424,9 @@ async function guarda() {
     mostraOffline('Pronto para usar sem internet.');
   } catch { mostraOffline(navigator.onLine ? 'Não consegui guardar tudo no aparelho. Abra de novo mais tarde.' : 'Sem internet. Os áudios que faltam serão guardados depois.'); }
 }
-Promise.all(['licoes.json', 'modulos.json'].map(f => fetch(f).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }))).then(([d, mods]) => {
-  L = d; M = mods; /*SIMULA*/ for (const l of L) for (const x of itensDe(l)) itens.set(x.id, { x, l });
+Promise.all(['licoes.json', 'modulos.json', 'etapas.json'].map(f => fetch(f).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }))).then(([d, mods, ets]) => {
+  L = d; M = mods; E = ets; for (const l of L) for (const x of itensDe(l)) itens.set(x.id, { x, l });
+  for (const e of E) for (const x of e.prova) itens.set(x.id, { x, l: L.find(l => l.n === x.l) });
   inicio(); guarda();
 }).catch(() => { tela.innerHTML = '<p class="aguarde">Não consegui abrir. Confira a internet e tente de novo.</p>'; });
 }
