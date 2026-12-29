@@ -1,5 +1,5 @@
 // Gerado por ferramentas/build.py. Guarda o app no aparelho para abrir sem internet.
-const V = 'ingles-app-2b4dd0ca39', AUDIO = 'audios-v1', FILES = ["./", "index.html", "app.js", "estilo.css", "licoes.json", "modulos.json", "etapas.json", "manifest.webmanifest", "fontes/titulo.woff2", "icone-180.png", "icone-512.png", "escudo.png"];
+const V = 'ingles-app-0dfc09f8b2', AUDIO = 'audios-v1', FILES = ["./", "index.html", "app.js", "estilo.css", "licoes.json", "modulos.json", "etapas.json", "manifest.webmanifest", "fontes/titulo.woff2", "icone-180.png", "icone-512.png", "escudo.png"];
 // O endereço github.io é dividido com outros projetos da mesma conta: só mexe nos caches deste app.
 self.addEventListener('install', e => e.waitUntil(
   caches.open(V).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));

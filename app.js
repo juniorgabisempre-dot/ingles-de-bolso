@@ -24,7 +24,7 @@ const limpa = s => typeof s === 'string' ? s.replace(/[^\p{L}\p{M}' .-]/gu, '').
 const QUER = { compras: 'compras', passeios: 'passeios', comida: 'comer bem', praia: 'curtir a praia' };
 const sessaoOk = s => s && ['licao', 'prova', 'rever'].includes(s.k) && Array.isArray(s.fila) && s.fila.length < 100 && s.fila.every(x => Array.isArray(x) && typeof x[0] === 'string') && [s.n, s.i, s.certas, s.total].every(Number.isInteger) && s.i >= 0 && s.i < s.fila.length
   ? { k: s.k, n: s.n, pal: !!s.pal, fila: s.fila.map(x => [x[0], x[1] ? 1 : 0]), i: s.i, certas: s.certas, total: s.total } : null;
-const confere = o => ({ nome: limpa(o?.nome), quer: Object.hasOwn(QUER, o?.quer) ? o.quer : 'compras', meta: [10, 20, 30].includes(o?.meta) ? o.meta : 10, apres: o?.apres ? 1 : 0, provas: registro(o?.provas), feitas: registro(o?.feitas), sessao: sessaoOk(o?.sessao), ok: registro(o?.ok), erro: registro(o?.erro), dias: registro(o?.dias), lembrete: /^([01]\d|2[0-3])[03]0$/.test(o?.lembrete) ? String(o.lembrete) : '' });
+const confere = o => ({ nome: limpa(o?.nome), quer: Object.hasOwn(QUER, o?.quer) ? o.quer : 'compras', meta: [10, 20, 30].includes(o?.meta) ? o.meta : 10, apres: o?.apres ? 1 : 0, ult: Number.isInteger(o?.ult) ? o.ult : 0, provas: registro(o?.provas), feitas: registro(o?.feitas), sessao: sessaoOk(o?.sessao), ok: registro(o?.ok), erro: registro(o?.erro), dias: registro(o?.dias), lembrete: /^([01]\d|2[0-3])[03]0$/.test(o?.lembrete) ? String(o.lembrete) : '' });
 let P = confere(null);
 try { P = confere(JSON.parse(localStorage.getItem(CHAVE) || '{}')); } catch { }
 const salva = () => { try { localStorage.setItem(CHAVE, JSON.stringify(P)); } catch { } };
@@ -37,15 +37,17 @@ const pronta = l => !!P.feitas[l.n] || pct(l) >= 80;
 const atual = () => M.find(m => !m.fim) || M[M.length - 1];
 const doMod = m => L.filter(l => l.mod === m.n);
 
-// ---- Etapas: 3 lições e uma prova; passar na prova abre a etapa seguinte ----
+// ---- Etapas: 3 lições e uma prova opcional. Nada trava: a prova só marca a evolução. ----
 const PASSA = 70;
 const etapas = m => E.filter(e => e.mod === m.n), licoesDe = e => L.filter(l => e.licoes.includes(l.n));
 const passou = e => P.provas[e.ini] >= PASSA;
 const mexeu = l => itensDe(l).some(x => P.ok[x.id] || P.erro[x.id]);
-const liberada = e => { const m = M.find(x => x.n === e.mod), es = etapas(m), i = es.indexOf(e); return !!m.fim || i === 0 || passou(es[i - 1]) || licoesDe(e).some(mexeu); };
 const etapaDe = l => E.find(e => e.licoes.includes(l.n));
-const etAtual = m => { const es = etapas(m); return es.find(e => !passou(e)) || es[es.length - 1]; };
 const proxLicao = e => licoesDe(e).find(l => !pronta(l));
+// Segue de onde a pessoa está: a próxima lição incompleta depois da última estudada; sem nenhuma, volta às que ficaram para trás.
+const seguinte = m => { const ls = doMod(m), i = Math.max(ls.findIndex(l => l.n === P.ult), 0); return ls.slice(i).find(l => !pronta(l)) || ls.find(l => !pronta(l)); };
+const etAtual = m => { const es = etapas(m), l = seguinte(m); return l ? etapaDe(l) : es.find(e => !passou(e)) || es[es.length - 1]; };
+const pctEtapa = e => Math.floor([...licoesDe(e).map(l => pronta(l) ? 1 : Math.min(pct(l) / 80, 1)), passou(e) ? 1 : 0].reduce((a, b) => a + b, 0) / (e.licoes.length + 1) * 100);
 const passos = m => etapas(m).flatMap(e => [...licoesDe(e).map(l => pronta(l) ? 1 : Math.min(pct(l) / 80, 1)), passou(e) ? 1 : 0]);
 const caminho = m => { const s = passos(m); return Math.floor(s.reduce((a, b) => a + b, 0) / s.length * 100); };
 const voc = (antes = ', ', depois = '') => P.nome ? `${antes}${P.nome}${depois}` : '';
@@ -140,10 +142,11 @@ const mostraOffline = t => { textoOffline = t; const e = $('.offline'); if (e) e
 let fala1 = 0;
 function recados(et, m) {
   const r = [], es = etapas(m), ant = es[es.indexOf(et) - 1], n = P.dias[dia()] || 0, sg = seguidos();
-  if (et.faz) r.push(passou(et) ? `${P.nome ? P.nome + ', você' : 'Você'} completou o caminho. Já consegue ${et.faz}!` : `${P.nome ? P.nome + ', passando' : 'Passando'} na prova da etapa ${et.num} você já consegue ${et.faz}.`);
+  if (et.faz) r.push(passou(et) ? `${P.nome ? P.nome + ', você' : 'Você'} completou o caminho. Já consegue ${et.faz}!` : `${P.nome ? P.nome + ', na' : 'Na'} etapa ${et.num} você aprende a ${et.faz}.`);
   r.push('?');
   if (ant?.frases.length) { const f = ant.frases[Math.random() * ant.frases.length | 0]; r.push(`Você já sabe dizer em Miami: “${f[0]}” ${f[1]}`); }
   r.push(n >= P.meta ? `Meta de hoje batida${voc()}! Foram ${n} perguntas. O que vier agora é lucro.` : n ? `Faltam ${P.meta - n} perguntas para a meta de hoje${voc()}. Vamos?` : `Hoje ainda não teve inglês${voc()}. Que tal começar com 10 perguntas?`);
+  const pr = es.find(e => !passou(e) && licoesDe(e).every(pronta)); if (pr) r.push(`Você terminou as lições da etapa ${pr.num}${voc()}. Se quiser, faça a prova para marcar mais essa evolução.`);
   if (sg > 1) r.push(`${sg} dias seguidos estudando${voc()}! Assim Miami chega rápido.`);
   return r;
 }
@@ -162,28 +165,20 @@ const contaErros = () => Object.keys(P.erro).filter(k => itens.has(k)).length;
 function trilha(m) {
   const es = etapas(m), at = etAtual(m), vis = etAberta || at.ini;
   return `<ol class="trilha">${es.map(e => {
-    const ok = passou(e), lib = liberada(e), ab = lib && e.ini === vis, ls = licoesDe(e), livre = ls.every(pronta);
-    return `<li class="${ok ? 'feita' : lib ? 'livre' : 'presa'}"><button class="et" data-e="${e.ini}" aria-expanded="${ab}"><span class="marco">${ok ? I.sim : lib ? e.num : I.cadeado}</span><span><b>${e.num}. ${esc(e.titulo || 'Etapa')}</b><small>${ok ? 'Você já consegue' : 'Para'} ${esc(e.faz || 'seguir viagem')}</small></span></button>
-      ${ab ? `<div class="nos">${ls.map(l => { const p = pct(l), f = pronta(l); return `<button data-n="${l.n}" class="${f ? 'sim' : ''}" aria-label="Lição ${l.num}: ${esc(l.titulo)}, ${p}%"><i data-pct="${f ? 100 : p / .8}"></i><span>${f ? I.sim : l.num}</span><small>Lição ${l.num}</small></button>`; }).join('')}
-        <button data-p="${e.ini}" class="prova ${ok ? 'sim' : livre ? 'pode' : 'trava'}"><span>${ok ? I.sim : livre ? I.cartao : I.cadeado}</span><small>Prova</small></button></div>` : ''}</li>`;
+    const ok = passou(e), ab = e.ini === vis, ls = licoesDe(e);
+    return `<li class="${ok ? 'feita' : 'livre'}"><button class="et" data-e="${e.ini}" aria-expanded="${ab}"><span class="marco">${ok ? I.sim : e.num}</span><span><b>${e.num}. ${esc(e.titulo || 'Etapa')}</b><small>${ok ? 'Você já consegue' : 'Para'} ${esc(e.faz || 'seguir viagem')}</small></span><span class="pct">${pctEtapa(e)}%</span></button>
+      ${ab ? `<div class="nos">${ls.map(l => { const p = pct(l), f = pronta(l); return `<button data-n="${l.n}" class="${f ? 'sim' : ''}" aria-label="Lição ${l.num}: ${esc(l.titulo)}, ${p}%"><i data-pct="${f ? 100 : p / .8}"></i><span>${f ? I.sim : l.num}</span><small>Lição ${l.num}</small><small>${p}%</small></button>`; }).join('')}
+        <button data-p="${e.ini}" class="prova ${ok ? 'sim' : ''}"><span>${ok ? I.sim : I.cartao}</span><small>Prova</small><small>${P.provas[e.ini] != null ? P.provas[e.ini] + '%' : 'opcional'}</small></button></div>` : ''}</li>`;
   }).join('')}<li class="destino ${es.every(passou) ? 'feita' : ''}"><span class="marco">${I.aviao}</span><b>Miami 2027</b></li></ol>`;
 }
 
 function comeca(e, l) { if (l) return licao(l); quiz(montaProva(e), { k: 'prova', e }); }
-function presa(e) {
-  const es = E.filter(x => x.mod === e.mod), a = es[es.indexOf(e) - 1];
-  abre(`<div class="faixa neutra">${I.cadeado}<h2 id="aviso-t">Etapa ${e.num}: ${esc(e.titulo)}</h2></div><div class="corpo">
-    <p>${e.faz ? `Aqui você vai aprender a ${esc(e.faz)}.` : ''}</p><p>Para abrir${esc(voc())}, passe na prova da etapa ${a.num}: acerte 7 de 10.</p>
-    <button class="botao" id="fecha">Combinado</button></div>`, () => aviso.close());
-  $('#fecha').onclick = () => aviso.close();
-}
 function avisaProva(e) {
-  const f = licoesDe(e).filter(l => !pronta(l)), pode = !f.length || passou(e);
   abre(`<div class="faixa neutra">${I.cartao}<h2 id="aviso-t">Prova da etapa ${e.num}</h2></div><div class="corpo">
-    ${pode ? `<p>São 10 perguntas sobre as 3 lições. Acerte 7${esc(voc())}, e ${e.faz ? `você já consegue ${esc(e.faz)}` : 'a próxima etapa abre'}.</p><p class="rot">Pode tentar quantas vezes quiser. Se sair no meio, continua de onde parou.</p><button class="botao" id="faz">${passou(e) ? 'Fazer de novo' : 'Começar a prova'}</button>`
-      : `<p>A prova abre quando as 3 lições chegarem a 80%.</p><p>Falta${f.length > 1 ? 'm' : ''}: ${f.map(l => `lição ${l.num} (${pct(l)}%)`).join(', ')}.</p><button class="botao" id="faz">Ir para a lição ${f[0].num}</button>`}
-    <button class="botao claro" id="fecha">Agora não</button></div>`, () => aviso.close());
-  $('#fecha').onclick = () => aviso.close(); $('#faz').onclick = () => { aviso.close(); comeca(e, pode ? null : f[0]); };
+    <p>São 10 perguntas sobre as 3 lições. Com 7 acertos a etapa fica marcada como vencida${esc(voc())}.</p>
+    <p class="rot">A prova é opcional e não trava nada. Pode fazer quando quiser e repetir quantas vezes quiser. Se sair no meio, continua de onde parou.</p>
+    <button class="botao" id="faz">${P.provas[e.ini] != null ? 'Fazer de novo' : 'Começar a prova'}</button><button class="botao claro" id="fecha">Agora não</button></div>`, () => aviso.close());
+  $('#fecha').onclick = () => aviso.close(); $('#faz').onclick = () => { aviso.close(); comeca(e); };
 }
 
 function retomar() {
@@ -194,10 +189,10 @@ const sessaoVale = () => { const s = P.sessao; return s && s.fila.every(([id]) =
 
 function inicio() {
   if (!P.apres) return apresenta();
-  const ma = atual(), et = etAtual(ma), falta = proxLicao(et), tudo = passou(et), erros = contaErros(), mostrado = aberto || ma.n, es = etapas(ma), ps = passos(ma), perc = caminho(ma), s = sessaoVale(), hoje = P.dias[dia()] || 0;
+  const ma = atual(), et = etAtual(ma), falta = seguinte(ma), tudo = !falta && passou(et), erros = contaErros(), mostrado = aberto || ma.n, es = etapas(ma), ps = passos(ma), perc = caminho(ma), s = sessaoVale(), hoje = P.dias[dia()] || 0;
   const largura = [3, 1, 2, 4, 1, 2, 1, 3, 2, 1];
   const [tit, sub] = s ? ['Continuar de onde parou', `${s.k === 'prova' ? `Prova da etapa ${E.find(e => e.ini === s.n).num}` : s.k === 'licao' ? `Lição ${L.find(l => l.n === s.n).num}` : 'Revisão dos erros'}, pergunta ${s.i + 1} de ${s.fila.length}`]
-    : tudo ? ['Treinar mais', 'Uma prova misturada para não esquecer'] : falta ? [hoje ? 'Continuar' : 'Estudar agora', `Lição ${falta.num}: ${falta.titulo}`] : [`Fazer a prova da etapa ${et.num}`, 'Acerte 7 de 10 para seguir viagem'];
+    : tudo ? ['Treinar mais', 'Uma prova misturada para não esquecer'] : falta ? [hoje ? 'Continuar' : 'Estudar agora', `Lição ${falta.num}: ${falta.titulo}`] : [`Fazer a prova da etapa ${et.num}`, 'Você terminou as lições. Marque sua evolução'];
   mostra(`<header class="topo"><p class="marca"><img class="logo" src="icone-180.png" alt="Corinthians e Miami" width="52" height="52">Inglês de bolso</p>
     <section class="passe" aria-label="Seu cartão de embarque">
       <h1>Se prepara${esc(voc(', ', ','))} para ${QUER[P.quer]} em Miami 2027</h1>
@@ -230,7 +225,7 @@ function inicio() {
   const fica = f => () => { const y = scrollY; f(); inicio(); scrollTo(0, y); };
   tela.querySelectorAll('[data-n]').forEach(b => b.onclick = () => licao(L.find(l => l.n === +b.dataset.n)));
   tela.querySelectorAll('[data-m]').forEach(b => b.onclick = fica(() => { aberto = +b.dataset.m; etAberta = 0; }));
-  tela.querySelectorAll('[data-e]').forEach(b => b.onclick = () => { const e = E.find(x => x.ini === +b.dataset.e); return liberada(e) ? fica(() => { etAberta = e.ini; })() : presa(e); });
+  tela.querySelectorAll('[data-e]').forEach(b => b.onclick = () => { const e = E.find(x => x.ini === +b.dataset.e); fica(() => { etAberta = e.ini; })(); });
   tela.querySelectorAll('[data-p]').forEach(b => b.onclick = () => avisaProva(E.find(x => x.ini === +b.dataset.p)));
 }
 
@@ -251,7 +246,7 @@ function apresenta(passo = 0) {
     cena(`Boa escolha${n}! Quantas perguntas por dia?`, `<div class="opcoes">${[[10, '10, para começar leve'], [20, '20, no ritmo certo'], [30, '30, quero chegar logo']].map(([k, t]) => `<button data-q="${k}">${t}</button>`).join('')}</div>`);
     tela.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { P.meta = +b.dataset.q; salva(); apresenta(3); });
   } else {
-    cena(`Combinado${n}! Funciona assim:`, `<ul class="dicas"><li>A viagem tem ${etapas(atual()).length} etapas, com 3 lições cada.</li><li>No fim de cada etapa tem uma prova. Acerte 7 de 10 e a próxima abre.</li><li>A cada prova, você descobre o que já consegue fazer em Miami.</li><li>Pode fechar quando quiser. O app lembra onde você parou.</li></ul><button class="botao" id="segue">Embarcar</button>`);
+    cena(`Combinado${n}! Funciona assim:`, `<ul class="dicas"><li>A viagem tem ${etapas(atual()).length} etapas, com 3 lições cada. Todas ficam abertas: vá na ordem que quiser.</li><li>Cada lição mostra quanto você já evoluiu.</li><li>Cada etapa tem uma prova opcional. Com 7 acertos de 10, ela fica marcada como vencida.</li><li>Pode fechar quando quiser. O app lembra onde você parou.</li></ul><button class="botao" id="segue">Embarcar</button>`);
     $('#segue').onclick = () => { P.apres = 1; salva(); fala1 = 0; inicio(); };
   }
 }
@@ -282,6 +277,7 @@ function quiz(lista, ctx, r) {
   // Guarda a posição a cada resposta: fechar o app no meio não perde nada.
   const marca = () => { P.sessao = i < fila.length ? { k: ctx.k, n: ctx.k === 'prova' ? ctx.e.ini : l?.n || 0, pal: !!ctx.pal, fila: fila.map(q => [q.x.id, q.volta ? 1 : 0]), i, certas, total } : null; salva(); };
   const sai = () => l ? licao(l) : inicio();
+  if (l) P.ult = l.n;
   marca();
   const passo = () => {
     if (i >= fila.length) return ctx.k === 'prova' ? fimProva(certas, total, ctx.e, fila) : fim(certas, total, l, ctx.pal);
@@ -332,15 +328,17 @@ function resposta(q, r, ok, segue) {
 
 function fim(certas, total, l, palavras) {
   const f = (l || L[Math.random() * L.length | 0]).pensamento, p = l ? pct(l) : 0;
-  const e = l && etapaDe(l), prox = l && !palavras && pronta(l) && !passou(e) && (proxLicao(e) || 'prova');
+  const e = l && etapaDe(l), ls = l ? doMod({ n: l.mod }) : [], prox = l && !palavras && pronta(l) && ls[ls.indexOf(l) + 1], fazP = l && !palavras && !passou(e) && !proxLicao(e);
   mostra(`<div class="miolo fim"><h1>${certas === total ? `Tudo certo${esc(voc())}! Vai, Corinthians!` : `${certas >= total * .7 ? 'Ótimo' : 'Bom'} treino${esc(voc())}!`}</h1>
     <p><span class="nota">${certas}</span> de ${total} certas na primeira tentativa</p>
     ${l && !palavras ? `<div class="trilho solto" role="img" aria-label="${p}% da lição"><i data-pct="${p}"></i></div><p>${pronta(l) ? `Lição ${l.num} completa, com ${p}%.` : `Lição ${l.num}: ${p}%. Com 80% ela fica completa.`}</p>` : ''}
     ${certas < total ? '<p>O que você errou fica guardado em "Rever erros", na tela inicial.</p>' : ''}
-    ${prox ? `<button class="botao" id="prox">${prox === 'prova' ? `Fazer a prova da etapa ${e.num}` : `Ir para a lição ${prox.num}`}</button>` : l ? '<button class="botao" id="mais">Mais 10 perguntas</button>' : ''}
+    ${prox ? `<button class="botao" id="prox">Ir para a lição ${prox.num}</button>` : l ? '<button class="botao" id="mais">Mais 10 perguntas</button>' : ''}
+    ${fazP ? `<button class="botao claro" id="fazp">Fazer a prova da etapa ${e.num} (opcional)</button>` : ''}
     <button class="botao ${l ? 'claro' : ''}" id="casa">Voltar ao início</button>
     ${f ? `<div class="frase-dia"><p lang="en"><b>${esc(f.en)}</b></p><p>${esc(f.pt)}</p></div>` : ''}</div>`);
-  if (prox) $('#prox').onclick = () => prox === 'prova' ? avisaProva(e) : licao(prox); else if (l) $('#mais').onclick = () => quiz(palavras ? soPalavras(l) : escolhe(l), { k: 'licao', l, pal: palavras });
+  if (prox) $('#prox').onclick = () => licao(prox); else if (l) $('#mais').onclick = () => quiz(palavras ? soPalavras(l) : escolhe(l), { k: 'licao', l, pal: palavras });
+  if (fazP) $('#fazp').onclick = () => avisaProva(e);
   $('#casa').onclick = inicio;
 }
 
@@ -351,19 +349,19 @@ function fimProva(certas, total, e, fila) {
   if (!ok) {
     const conta = new Map(); fila.filter(q => P.erro[q.x.id]).forEach(q => conta.set(q.l, (conta.get(q.l) || 0) + 1));
     const pior = [...conta].sort((a, b) => b[1] - a[1])[0]?.[0] || licoesDe(e)[0];
-    mostra(`<div class="miolo fim"><h1>Faltou pouco${esc(voc())}!</h1><p><span class="nota">${certas}</span> de ${total}. Para passar são 7.</p>
-      <p>A lição ${pior.num} foi a que mais pegou. Dê uma olhada na regra e tente de novo. O que você acertou já ficou guardado.</p>
-      <button class="botao" id="olha">Rever a lição ${pior.num}</button><button class="botao claro" id="denovo">Tentar a prova de novo</button><button class="botao claro" id="casa">Voltar ao início</button></div>`);
-    $('#olha').onclick = () => licao(pior); $('#denovo').onclick = () => comeca(e); $('#casa').onclick = inicio; return;
+    mostra(`<div class="miolo fim"><h1>Faltou pouco${esc(voc())}!</h1><p><span class="nota">${certas}</span> de ${total}. Com 7 a etapa fica vencida.</p>
+      <p>A lição ${pior.num} foi a que mais pegou. Você pode rever, tentar de novo ou seguir em frente. O que acertou já ficou guardado.</p>
+      ${prox ? `<button class="botao" id="prox">Seguir para a etapa ${prox.num}</button>` : ''}<button class="botao ${prox ? 'claro' : ''}" id="olha">Rever a lição ${pior.num}</button><button class="botao claro" id="denovo">Tentar a prova de novo</button><button class="botao claro" id="casa">Voltar ao início</button></div>`);
+    if (prox) $('#prox').onclick = () => licao(proxLicao(prox) || licoesDe(prox)[0]); $('#olha').onclick = () => licao(pior); $('#denovo').onclick = () => comeca(e); $('#casa').onclick = inicio; return;
   }
   mostra(`<div class="miolo fim festa"><div class="carimbo"><span>Aprovado</span><b>Etapa ${e.num}</b><span>${certas}/${total}</span></div>
-    <h1>${prox ? `Passou${esc(voc())}!` : `Chegou a Miami${esc(voc())}!`}</h1>${e.faz ? `<p class="ja">Agora você já consegue <b>${esc(e.faz)}</b>.</p>` : ''}
+    <h1>${prox ? `Passou${esc(voc())}!` : `${caminho(M.find(m => m.n === e.mod)) === 100 ? 'Chegou a Miami' : 'Última etapa vencida'}${esc(voc())}!`}</h1>${e.faz ? `<p class="ja">Agora você já consegue <b>${esc(e.faz)}</b>.</p>` : ''}
     ${e.frases.length ? `<p class="legenda">Estoure os balões e veja o que você já sabe dizer:</p><div class="baloes">${e.frases.map((f, i) => `<button data-b="${i}" aria-label="Balão ${i + 1}"><span>${i + 1}</span></button>`).join('')}</div><div id="frases" class="frases" role="status"></div>` : ''}
     <div class="caminho"><span>${caminho(M.find(m => m.n === e.mod))}% do caminho</span><div class="trilho solto"><i data-pct="${caminho(M.find(m => m.n === e.mod))}"></i></div></div>
-    ${prox ? `<button class="botao" id="prox">Abrir a etapa ${prox.num}${prox.titulo ? `: ${esc(prox.titulo)}` : ''}</button>` : ''}<button class="botao ${prox ? 'claro' : ''}" id="casa">Voltar ao início</button><button class="rodape" id="evo">Guardar minha evolução</button></div>`);
+    ${prox ? `<button class="botao" id="prox">Ir para a etapa ${prox.num}${prox.titulo ? `: ${esc(prox.titulo)}` : ''}</button>` : ''}<button class="botao ${prox ? 'claro' : ''}" id="casa">Voltar ao início</button><button class="rodape" id="evo">Guardar minha evolução</button></div>`);
   $('#evo').onclick = () => evolucao();
   tela.querySelectorAll('[data-b]').forEach(b => b.onclick = () => { const f = e.frases[+b.dataset.b]; b.disabled = true; b.classList.add('estourou'); $('#frases').insertAdjacentHTML('beforeend', `<p><b lang="en">${esc(f[0])}</b><br>${esc(f[1])}</p>`); para(); fala(f[0]); });
-  if (prox) $('#prox').onclick = () => { const l = proxLicao(prox); if (l) licao(l); else inicio(); }; $('#casa').onclick = inicio;
+  if (prox) $('#prox').onclick = () => { licao(proxLicao(prox) || licoesDe(prox)[0]); }; $('#casa').onclick = inicio;
 }
 
 function lembrete() {
@@ -385,9 +383,9 @@ const resumo = t => { let h = 0x811c9dc5; for (const c of new TextEncoder().enco
 const paraB64 = t => btoa(String.fromCharCode(...new TextEncoder().encode(t))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const deB64 = t => new TextDecoder().decode(Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)));
 function geraCodigo() {
-  const { nome, quer, meta, lembrete, provas, feitas } = P, dias = Object.fromEntries(Object.entries(P.dias).sort().slice(-40));
+  const { nome, quer, meta, lembrete, provas, feitas, ult } = P, dias = Object.fromEntries(Object.entries(P.dias).sort().slice(-40));
   const ids = o => Object.keys(o).filter(k => itens.has(k)).map(resumo).join('');
-  const c = `INGLES1.${paraB64(JSON.stringify({ nome, quer, meta, lembrete, provas, feitas, dias }))}.${ids(P.ok)}.${ids(P.erro)}`;
+  const c = `INGLES1.${paraB64(JSON.stringify({ nome, quer, meta, lembrete, provas, feitas, ult, dias }))}.${ids(P.ok)}.${ids(P.erro)}`;
   return `${c}.${resumo(c)}`;
 }
 function leCodigo(t) {
@@ -403,7 +401,7 @@ function junta(n) {
   const maior = (a, b) => { const r = { ...a }; for (const k in b) r[k] = Math.max(r[k] || 0, b[k]); return r; };
   const ok = { ...n.ok, ...P.ok }; for (const k in P.erro) delete ok[k];
   const erro = { ...P.erro }; for (const k in n.erro) if (!ok[k]) erro[k] = 1;
-  P = { ...P, nome: n.nome || P.nome, quer: n.quer, meta: n.meta, lembrete: P.lembrete, apres: 1, ok, erro, provas: maior(P.provas, n.provas), feitas: maior(P.feitas, n.feitas), dias: maior(P.dias, n.dias) };
+  P = { ...P, nome: n.nome || P.nome, quer: n.quer, meta: n.meta, lembrete: P.lembrete, ult: P.ult || n.ult, apres: 1, ok, erro, provas: maior(P.provas, n.provas), feitas: maior(P.feitas, n.feitas), dias: maior(P.dias, n.dias) };
   salva();
 }
 function evolucao(soTrazer) {
