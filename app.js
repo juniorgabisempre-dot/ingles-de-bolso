@@ -198,7 +198,7 @@ function inicio() {
   const largura = [3, 1, 2, 4, 1, 2, 1, 3, 2, 1];
   const [tit, sub] = s ? ['Continuar de onde parou', `${s.k === 'prova' ? `Prova da etapa ${E.find(e => e.ini === s.n).num}` : s.k === 'licao' ? `Lição ${L.find(l => l.n === s.n).num}` : 'Revisão dos erros'}, pergunta ${s.i + 1} de ${s.fila.length}`]
     : tudo ? ['Treinar mais', 'Uma prova misturada para não esquecer'] : falta ? [hoje ? 'Continuar' : 'Estudar agora', `Lição ${falta.num}: ${falta.titulo}`] : [`Fazer a prova da etapa ${et.num}`, 'Acerte 7 de 10 para seguir viagem'];
-  mostra(`<header class="topo"><p class="marca"><img src="escudo.png" alt="Corinthians" width="38" height="48">Inglês de bolso</p>
+  mostra(`<header class="topo"><p class="marca"><img class="logo" src="icone-180.png" alt="Corinthians e Miami" width="52" height="52">Inglês de bolso</p>
     <section class="passe" aria-label="Seu cartão de embarque">
       <h1>Se prepara${esc(voc(', ', ','))} para ${QUER[P.quer]} em Miami 2027</h1>
       <div class="rota"><span>BRA</span><i class="voo" data-pct="${perc}">${I.aviao}</i><span>MIA</span></div>

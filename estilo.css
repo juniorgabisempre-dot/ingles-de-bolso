@@ -172,3 +172,4 @@ html{background:#000}body{background:none}
 @media(prefers-reduced-motion:reduce){.baloes .estourou{opacity:0}}
 
 .corpo h2:not(#aviso-t){font-size:22px;margin-top:8px}#traz-t:empty{display:none}
+.logo{border-radius:12px;box-shadow:0 0 0 1.5px #5a5a5a}
